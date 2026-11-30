@@ -10,6 +10,9 @@
 			.layui-form-checked>.lay-skin-tag,
 			.layui-form-radioed>.lay-skin-tag {color: #fff !important;}
 			.layui-form-radio:hover *, .layui-form-radioed, .layui-form-radioed>i {color: #ffffff !important;}
+			#traffic, #attackType, #china {position: relative;}
+			.chart-empty {position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: none; align-items: center; justify-content: center; color: #999; font-size: 14px; pointer-events: none;}
+			.empty-tip {padding: 20px 0; text-align: center; color: #999; font-size: 14px;}
 		</style>
 	</head>
 	<body class="pear-container">
@@ -47,7 +50,7 @@
 					<div class="layui-card-body">
 						<div class="layui-row layui-padding-1">
 							<div class="layui-col-md12">
-								<div>请求量</div>
+								<div>请求次数</div>
 							</div>
 						</div>
 						<div class="layui-row layui-padding-1">
@@ -63,7 +66,7 @@
 					<div class="layui-card-body">
 						<div class="layui-row">
 							<div class="layui-col-md12 layui-padding-1">
-								<div>拦截量</div>
+								<div>拦截次数</div>
 							</div>
 						</div>
 						<div class="layui-row">
@@ -108,7 +111,7 @@
 									<div class="layui-col-md6">
 										<div class="layui-row layui-padding-1">
 											<div class="layui-col-md12">
-												<div>4xx错误数量</div>
+												<div>4xx错误次数</div>
 											</div>
 										</div>
 										<div class="layui-row layui-padding-1">
@@ -136,7 +139,7 @@
 									<div class="layui-col-md6">
 										<div class="layui-row layui-padding-1">
 											<div class="layui-col-md12">
-												<div>5xx错误数量</div>
+												<div>5xx错误次数</div>
 											</div>
 										</div>
 										<div class="layui-row layui-padding-1">
@@ -231,11 +234,53 @@
 				var worldData = [];
 				var chinaData = [];
 				var trafficGranularity = 'hour';
-				var RANGE_LABELS = { today: '今天', '7d': '近 7 天', '30d': '近 30 天' };
-				var mapChart = echarts.init(document.getElementById('china'));
+				var mapEl = document.getElementById('china');
+				var mapChart = echarts.init(mapEl);
 				// 地图静态配置和注册状态；地图 JSON 加载完成后再渲染，避免 setOption 早于 registerMap
 				var mapBaseOption = null;
 				var mapRegistered = { world: false, china: false };
+
+				// 排行模板只编译一次，避免每次刷新重新编译
+				var rankTpl = laytpl([
+					'{{# var max = d.max > 0 ? d.max : 1; layui.each(d.list, function(index, item){',
+					'if(index>6){return;}',
+					'var percent = item.value*100/max;',
+					'}}',
+					'<div class="layui-row layui-padding-1">',
+					'<div class="layui-col-md4">{{= item.name}}</div>',
+					'<div class="layui-col-md4" style="text-align: right;">{{= item.display}}</div>',
+					'</div>',
+					'<div class="layui-row layui-padding-1">',
+					'<div class="layui-col-md8"><div class="layui-progress" lay-filter="progress"><div class="layui-progress-bar" lay-percent="{{= percent}}%"></div></div></div>',
+					'</div>',
+					'{{# }); }}'
+				].join(''));
+
+				// 大数字用千分位或“万/亿”展示，鼠标悬停可看精确值
+				function formatCount(value) {
+					var n = Number(value) || 0;
+					if (n >= 100000000) {
+						return (n / 100000000).toFixed(1).replace(/\.0$/, '') + ' 亿';
+					}
+					if (n >= 10000) {
+						return (n / 10000).toFixed(1).replace(/\.0$/, '') + ' 万';
+					}
+					return n.toLocaleString('en-US');
+				}
+
+				function setCount(selector, value) {
+					var n = Number(value) || 0;
+					$(selector).text(formatCount(n)).attr('title', n.toLocaleString('en-US'));
+				}
+
+				function setChartEmpty(target, empty) {
+					var chart = $(target);
+					var tip = chart.find('.chart-empty');
+					if (!tip.length) {
+						tip = $('<div class="chart-empty">暂无数据</div>').appendTo(chart);
+					}
+					tip.css('display', empty ? 'flex' : 'none');
+				}
 
 				function updateMapData() {
 					var sourceData = [];
@@ -277,35 +322,33 @@
 						return Math.max(max, obj.value);
 					}, 0);
 
-					var str = '{{# layui.each(d, function(index, item){'
-						str += 'if(index>6){return;}';
-						str += 'var max = ' + maxTimes + ' == 0 ? 1 :' + maxTimes + ';';
-						str += 'var percent = item.value*100/max;';
-						str += '}}';
+					if (convertedData.length === 0) {
+						$('#rank').html('<div class="empty-tip">暂无数据</div>');
+					} else {
+						var rankData = convertedData.map(function(item) {
+							return {
+								name: item.name,
+								value: item.value,
+								display: formatCount(item.value)
+							};
+						});
+						rankTpl.render({list: rankData, max: maxTimes}, function(htmlStr) {
+							$('#rank').html(htmlStr);
+						});
+						element.render('progress', 'progress');
+					}
 
-						str += '<div class="layui-row layui-padding-1">';
-						str += '<div class="layui-col-md4">{{= item.name}}</div>';
-						str += '<div class="layui-col-md4" style="text-align: right;">{{= item.value}}</div>';
-						str += '</div>';
-						str += '<div class="layui-row layui-padding-1">';
-						str += '<div class="layui-col-md8"><div class="layui-progress" lay-filter="progress"><div class="layui-progress-bar" lay-percent="{{= percent}}%"></div></div></div>';
-						str += '</div>';
-						str += '{{# }); }}';
-					laytpl(str).render(convertedData, function(htmlStr) {
-						$('#rank').html(htmlStr);
-					});
+					setChartEmpty(mapEl, convertedData.length === 0);
 
-					var titleText = (RANGE_LABELS[$('#range').val()] || '今天') + '访问来源地区';
 					// 地图文件未加载或当前地图未注册时只更新排行，等注册回调里再渲染地图
 					if (mapBaseOption && mapRegistered[mapType]) {
 						mapChart.setOption({
 							tooltip: mapBaseOption.tooltip,
 							visualMap: $.extend({}, mapBaseOption.visualMap, {max: maxTimes < 100 ? 100 : maxTimes}),
-							title: $.extend({}, mapBaseOption.title, {text: titleText}),
-							series: $.extend({}, mapBaseOption.series, {name: titleText, mapType: mapType, data: convertedData})
+							title: mapBaseOption.title,
+							series: $.extend({}, mapBaseOption.series, {name: '请求来源地区', mapType: mapType, data: convertedData})
 						});
 					}
-					element.render('progress', 'progress');
 				}
 
 				$.get('/admin/data/world.json', function(data) {
@@ -342,16 +385,15 @@
 								color: '#eeeeee'
 							},
 							text: ['', ''],
-							orient: 'horizontal',
-							calculable: true
+							orient: 'horizontal'
 						},
 						title: {
 							left: 'left',
 							top: 10,
-							text: '访问来源地区'
+							text: '请求来源地区'
 						},
 						series: {
-							name: '访问来源地区',
+							name: '请求来源地区',
 							type: 'map', // 图表类型为地图
 							mapType: 'world', // 地图类型为上面注册的类型
 							roam: false, // 是否开启鼠标缩放和平移漫游
@@ -430,20 +472,20 @@
 					},
 					series: [
 						{
-							name: '请求量',
+							name: '请求次数',
 							type: 'line',
 							smooth: true,
 							areaStyle: { opacity: 0.1 }
 						},
 						{
-							name: '攻击请求量',
+							name: '攻击请求次数',
 							type: 'line',
 							smooth: true,
 							areaStyle: { opacity: 0.1 },
 							itemStyle: { color: '#FF5722' }
 						},
 						{
-							name: '拦截请求量',
+							name: '拦截请求次数',
 							type: 'line',
 							smooth: true,
 							areaStyle: { opacity: 0.1 },
@@ -486,7 +528,7 @@
 					},
 					series: [
 						{
-							name: '请求量',
+							name: '请求次数',
 							type: 'pie',
 							radius: '50%',
 							emphasis: {
@@ -611,14 +653,14 @@
 						var http4xxPercent = request_times > 0 ? http4xx / request_times : 0;
 						var http5xxPercent = request_times > 0 ? http5xx / request_times : 0;
 
-						$('#request_times').text(request_times);
-						$('#block_times').text(block_times);
-						$('#block_times_attack').text(block_times_attack);
-						$('#block_times_captcha').text(block_times_captcha);
-						$('#block_times_cc').text(block_times_cc);
-						$('#captcha_pass_times').text(captcha_pass_times);
-						$('#http4xx').text(http4xx);
-						$('#http5xx').text(http5xx);
+						setCount('#request_times', request_times);
+						setCount('#block_times', block_times);
+						setCount('#block_times_attack', block_times_attack);
+						setCount('#block_times_captcha', block_times_captcha);
+						setCount('#block_times_cc', block_times_cc);
+						setCount('#captcha_pass_times', captcha_pass_times);
+						setCount('#http4xx', http4xx);
+						setCount('#http5xx', http5xx);
 						$('#http4xxPercent').text((http4xxPercent.toFixed(2) > 0 ? http4xxPercent.toFixed(2) : 0) + '%');
 						$('#http5xxPercent').text((http5xxPercent.toFixed(2) > 0 ? http5xxPercent.toFixed(2) : 0) + '%');
 
@@ -636,17 +678,28 @@
 						updateMapData();
 
 						// 切换站点/时间后整体重绘，复用从左到右的入场动画，避免新旧数据形变
-						trafficOption.dataset.source = JSON.parse(data.trafficData);
+						var trafficSource = JSON.parse(data.trafficData);
+						trafficOption.dataset.source = trafficSource;
 						trafficChart.clear();
 						trafficChart.setOption(trafficOption);
 
+						var trafficHasData = trafficSource.length > 1 && trafficSource.slice(1).some(function(row) {
+							return Number(row[1]) > 0 || Number(row[2]) > 0 || Number(row[3]) > 0;
+						});
+						setChartEmpty(document.getElementById('traffic'), !trafficHasData);
+
+						var attackTypeData = JSON.parse(data.attackTypeData);
 						attackTypeChart.setOption({
 							series: [
 								{
-									data: JSON.parse(data.attackTypeData)
+									data: attackTypeData
 								}
 							]
 						});
+						var attackTypeHasData = attackTypeData.some(function(item) {
+							return Number(item.value) > 0;
+						});
+						setChartEmpty(document.getElementById('attackType'), !attackTypeHasData);
 					}, "json").fail(function () {
 						// 请求异常时兜底关闭加载层，避免遮罩卡住页面
 						layer.close(loading);
@@ -671,11 +724,11 @@
 					updateMapData();
 				});
 
-				window.onresize = function() {
+				window.addEventListener('resize', function() {
 					trafficChart.resize();
 					attackTypeChart.resize();
 					mapChart.resize();
-				}
+				});
 			});
 		</script>
 	</body>

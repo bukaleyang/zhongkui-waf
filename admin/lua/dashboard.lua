@@ -31,9 +31,14 @@ end
 
 local function getRequestTraffic(site_prefix)
     local hours = time.get_hours()
+    local current_hour = time.get_date_hour()
     local dict = ngx.shared.dict_req_count
     local dataStr = '[["hour", "traffic","attack_traffic","blocked_traffic"],'
     for _, hour in ipairs(hours) do
+        -- 只返回到当前小时
+        if hour > current_hour then
+            break
+        end
         local count = dict:get(site_prefix .. hour) or 0
         local attack_count = dict:get(site_prefix .. constants.KEY_ATTACK_PREFIX .. hour) or 0
         local blocked_count = dict:get(site_prefix .. constants.KEY_BLOCKED_PREFIX .. hour) or 0
@@ -252,6 +257,11 @@ function _M.do_request()
                         attack_times = attack_times, block_times = block_times, block_times_attack = block_times_attack,
                         block_times_captcha = block_times_captcha, block_times_cc = block_times_cc, captcha_pass_times = captcha_pass_times}
         end
+
+        -- 4xx 去掉 WAF 自身拦截：攻击拦截和 CC 拦截都由 WAF 返回 403，会混进 4xx。
+        local http4xx = tonumber(wafStatus.http4xx) or 0
+        local waf_blocked_4xx = (tonumber(wafStatus.block_times_attack) or 0) + (tonumber(wafStatus.block_times_cc) or 0)
+        wafStatus.http4xx = http4xx > waf_blocked_4xx and http4xx - waf_blocked_4xx or 0
 
         data.sourceRegion = {world = world, china = china}
         data.wafStatus = wafStatus
