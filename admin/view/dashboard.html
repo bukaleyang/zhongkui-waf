@@ -256,21 +256,13 @@
 					'{{# }); }}'
 				].join(''));
 
-				// 大数字用千分位或“万/亿”展示，鼠标悬停可看精确值
+				// 统计数字统一用千分位展示
 				function formatCount(value) {
-					var n = Number(value) || 0;
-					if (n >= 100000000) {
-						return (n / 100000000).toFixed(1).replace(/\.0$/, '') + ' 亿';
-					}
-					if (n >= 10000) {
-						return (n / 10000).toFixed(1).replace(/\.0$/, '') + ' 万';
-					}
-					return n.toLocaleString('en-US');
+					return (Number(value) || 0).toLocaleString('en-US');
 				}
 
 				function setCount(selector, value) {
-					var n = Number(value) || 0;
-					$(selector).text(formatCount(n)).attr('title', n.toLocaleString('en-US'));
+					$(selector).text(formatCount(value));
 				}
 
 				function setChartEmpty(target, empty) {
