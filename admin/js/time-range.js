@@ -55,7 +55,14 @@
 		var laydate = opts.laydate;
 		var $start, $end, $presets;
 		var bound = false;
+		var currentPreset = DEFAULT_PRESET;
 		var initialRange = range(DEFAULT_PRESET);
+
+		function notify() {
+			if (typeof opts.onChange === 'function') {
+				opts.onChange(currentPreset);
+			}
+		}
 
 		function range(key) {
 			var p = PRESETS[key];
@@ -72,12 +79,28 @@
 		}
 
 		function apply(key) {
+			bindPickers(); // 工具栏比首次数据先渲染，提前点击时按需绑定
 			var r = range(key); // 自定义档位返回 null，保留当前区间
 			if (r) {
 				$start.val(r.startTime);
 				$end.val(r.endTime);
 			}
 			highlight(key);
+			currentPreset = key;
+			notify();
+		}
+
+		// 按当前预设重算时间窗：滚动窗口推进到当前时刻，自然日结束时间也推进到当前时刻
+		function renew() {
+			bindPickers();
+			var r = range(currentPreset);
+			if (!r) {
+				return null;
+			}
+			$start.val(r.startTime);
+			$end.val(r.endTime);
+			highlight(currentPreset);
+			return r;
 		}
 
 		// laydate 运行时的 min/max 需要解析后的对象（month 从 0 开始）
@@ -132,7 +155,9 @@
 
 			// 手动选时间即切到自定义：change 覆盖面板内改动，done 覆盖点确定
 			function markCustom() {
+				currentPreset = 'custom';
 				highlight('custom');
+				notify();
 			}
 
 			// click 必须先于 render 绑定，否则面板会按旧范围渲染完才刷新
@@ -156,6 +181,7 @@
 		}
 
 		function validate() {
+			bindPickers();
 			var start = $.trim($start.val());
 			var end = $.trim($end.val());
 
@@ -200,6 +226,8 @@
 		return {
 			defaultRange: initialRange,
 			apply: apply,
+			renew: renew,
+			getPreset: function () { return currentPreset; },
 			reset: function () { apply(DEFAULT_PRESET); },
 			bindPickers: bindPickers,
 			validate: validate,

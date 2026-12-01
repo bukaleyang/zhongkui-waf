@@ -5,12 +5,27 @@
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
 		<title>IP封禁日志</title>
 		<link href="../component/pear/css/pear.css" rel="stylesheet">
+		<link href="../css/auto-refresh.css" rel="stylesheet">
 	</head>
 	<body class="pear-container">
 		<div class="layui-row">
 			<div class="layui-col-md12">
 				<div class="layui-card">
-					<div class="layui-card-header">IP封禁日志</div>
+					<div class="layui-card-header" style="display: flex; align-items: center; justify-content: space-between;">
+						<span>IP封禁日志</span>
+						<div class="layui-form auto-refresh-bar" lay-filter="ipblock-auto-form">
+							<span id="ipblock-last-update" class="auto-refresh-time">最后更新 --</span>
+							<span class="auto-refresh-label">自动刷新</span>
+							<div style="width: 96px;">
+								<select id="ipblock-auto-refresh" lay-filter="ipblock-auto-refresh">
+									<option value="0">关闭</option>
+									<option value="10">10 秒</option>
+									<option value="30">30 秒</option>
+									<option value="60">60 秒</option>
+								</select>
+							</div>
+						</div>
+					</div>
 					<div class="layui-card-body">
 						<div class="layui-row">
 							<div class="layui-col-md12">
@@ -68,6 +83,7 @@
 		<script src="../js/action.js"></script>
 		<script src="../js/attackType.js"></script>
 		<script src="../js/time-range.js"></script>
+		<script src="../js/auto-refresh.js"></script>
 		<script>
 			layui.use(['form','table','laydate','jquery','popup'], function() {
 				var table = layui.table;
@@ -77,18 +93,42 @@
 				var laydate = layui.laydate;
 
 				// 时间范围规则见 admin/js/time-range.js，后端兜底见 admin/lua/ip_blocking.lua
+				var auto = null;
+				var lastWhere = null;
+				var currentPage = 1;
+
+				// 自定义区间不随时间推进，不支持自动刷新
+				function setAutoRefreshEnabled(enabled) {
+					var $sel = $('#ipblock-auto-refresh');
+					if (!enabled) {
+						$sel.val('0');
+					}
+					$sel.prop('disabled', !enabled);
+					form.render('select', 'ipblock-auto-form');
+					$sel.next('.layui-form-select').attr('title', enabled ? '' : '自定义时间范围不支持自动刷新');
+				}
+
 				var tf = TimeRangeFilter.init({
 					$: $,
 					laydate: laydate,
 					start: '#ipblock-start-time',
 					end: '#ipblock-end-time',
-					presets: '#ipblock-presets'
+					presets: '#ipblock-presets',
+					onChange: function(preset) {
+						var custom = preset === 'custom';
+						if (custom && auto && auto.getSeconds() > 0) {
+							auto.setSeconds(0);
+							popup.failure('自定义时间范围不支持自动刷新，已关闭');
+						}
+						setAutoRefreshEnabled(!custom);
+					}
 				});
+				lastWhere = $.extend({}, tf.defaultRange);
 
 				table.render({
 					elem: '#id-table-logs',
 					url: '/ipblocking/list',
-					where: tf.defaultRange,
+					where: lastWhere,
 					// 后端无数据时 data 是 {} 而非 []，统一成数组才能渲染空态行
 					parseData: function(res) {
 						res.data = res.data && res.data.length ? res.data : [];
@@ -138,11 +178,40 @@
 					page: true, // 是否显示分页
 					limits: [10, 15, 20, 25, 30, 50, 100],
 					limit: 10, // 每页默认显示的数量
-					done: function(res) {
+					done: function(res, curr) {
+						currentPage = curr;
 						tf.bindPickers();
 						tf.sync(res);
+						if (auto && res.code === 0) {
+							auto.markUpdated();
+						}
+					},
+					// complete 无论成功失败都会触发，用它排下一次
+					complete: function() {
+						if (auto) {
+							auto.finish();
+						}
 					}
 				});
+
+				auto = AutoRefresh.init({
+					$: $,
+					updated: '#ipblock-last-update',
+					canRefresh: function() {
+						return currentPage === 1 && tf.getPreset() !== 'custom';
+					},
+					refresh: function() {
+						var range = tf.renew();
+						table.reloadData('id-table-logs', {
+							where: $.extend({}, lastWhere, range)
+						});
+					}
+				});
+
+				form.on('select(ipblock-auto-refresh)', function(data) {
+					auto.setSeconds(Number(data.value) || 0);
+				});
+				form.render('select', 'ipblock-auto-form');
 
 				// 触发单元格工具事件
 				table.on('tool(filter-table-logs)', function(obj) {
@@ -153,9 +222,22 @@
 							return;
 						}
 
+						// 确认弹窗期间暂停自动刷新，避免列表在操作过程中变化
+						if (auto) {
+							auto.pause();
+						}
+
+						// 取消、右上角关闭、ESC 关闭都走 end，避免暂停后再也恢复不了
+						var resumeAuto = function() {
+							if (auto) {
+								auto.resume();
+							}
+						};
+
 						layer.confirm('确定解除对该IP的封禁吗？', {
 							icon: 3,
-							title: '提示'
+							title: '提示',
+							end: resumeAuto
 						}, 
 						function(index) {
 							$.post('/ipblocking/unblock',  {id: data.id}, function(res) {
@@ -165,9 +247,10 @@
 									return true;
 								} else {
 									popup.failure(res.msg);
+									resumeAuto();
 									return false;
 								}
-							}, "json");
+							}, "json").fail(resumeAuto);
 						});
 					}
 				});
@@ -181,12 +264,13 @@
 
 					data.field.startTime = range.startTime;
 					data.field.endTime = range.endTime;
+					lastWhere = $.extend({}, data.field);
 
 					table.reloadData('id-table-logs', {
 						page: {
 							curr: 1
 						},
-						where: data.field
+						where: lastWhere
 					});
 					return false;
 				});

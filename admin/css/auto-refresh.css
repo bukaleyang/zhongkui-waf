@@ -1,0 +1,7 @@
+/* 表格卡片标题栏的自动刷新控件 */
+.auto-refresh-bar {display: flex; align-items: center; gap: 10px;}
+.auto-refresh-bar .auto-refresh-time {color: #999; font-size: 13px;}
+.auto-refresh-bar .auto-refresh-label {color: #666; font-size: 13px;}
+/* 下拉框比表格工具栏的输入框矮一号，避免撑高卡片标题栏 */
+.auto-refresh-bar .layui-form-select .layui-input {height: 28px; line-height: 26px; padding: 0 22px 0 8px; font-size: 13px;}
+.auto-refresh-bar .layui-form-select dl {top: 32px;}
