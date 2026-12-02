@@ -280,10 +280,13 @@ local function count_waf_status()
                 incr_count(dict, constants.KEY_BLOCK_TIMES_ATTACK, get_ttl)
             end
         elseif ctx.is_captcha then
+            -- 人机验证请求按结果只计一项：通过 / 失败 / 下发；429 冷却与出题频率超限不计
             if ctx.is_captcha_pass then
                 incr_count(dict, constants.KEY_CAPTCHA_PASS_TIMES, get_ttl)
-            else
-                incr_count(dict, constants.KEY_BLOCK_TIMES_CAPTCHA, get_ttl)
+            elseif ctx.captcha_verify_fail then
+                incr_count(dict, constants.KEY_CAPTCHA_FAIL_TIMES, get_ttl)
+            elseif ctx.is_captcha_serve then
+                incr_count(dict, constants.KEY_CAPTCHA_SERVE_TIMES, get_ttl)
             end
         end
     end
@@ -328,10 +331,13 @@ local function count_traffic_stats()
                     utils.dict_incr(dict, prefix .. constants.KEY_BLOCK_TIMES_ATTACK, get_ttl)
                 end
             elseif ctx.is_captcha then
+                -- 地域维度与 waf_status 同口径：通过 / 失败 / 下发只计一项
                 if ctx.is_captcha_pass then
                     utils.dict_incr(dict, prefix .. constants.KEY_CAPTCHA_PASS_TIMES, get_ttl)
-                else
-                    utils.dict_incr(dict, prefix .. constants.KEY_BLOCK_TIMES_CAPTCHA, get_ttl)
+                elseif ctx.captcha_verify_fail then
+                    utils.dict_incr(dict, prefix .. constants.KEY_CAPTCHA_FAIL_TIMES, get_ttl)
+                elseif ctx.is_captcha_serve then
+                    utils.dict_incr(dict, prefix .. constants.KEY_CAPTCHA_SERVE_TIMES, get_ttl)
                 end
             end
         end
@@ -389,7 +395,8 @@ if ctx.is_attack then
     count_attack_request_traffic()
 end
 
-if ctx.is_blocked then
+-- 人机验证只是挂起请求，不计入拦截
+if ctx.is_blocked and not ctx.is_captcha then
     count_block_request_traffic()
 end
 

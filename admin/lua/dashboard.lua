@@ -79,7 +79,7 @@ local function getAttackTypeTraffic(site_prefix)
     return cjson_encode(items)
 end
 
--- 7/30 天拦截量取 waf_status.block_times（攻击+人机+CC）；今天取字典 blocked_<hour>，两者口径略有差异
+-- 7/30 天拦截量取 waf_status.block_times（攻击+CC）；今天取字典 blocked_<hour>，两者口径略有差异
 local function getRangeTrafficData(site_id, days)
     local res, err = sql.get_range_traffic_stats(site_id, days)
     if not res then
@@ -247,15 +247,17 @@ function _M.do_request()
             local request_times = utils.dict_get(dict, site_prefix .. constants.KEY_REQUEST_TIMES) or 0
             local attack_times = utils.dict_get(dict, site_prefix .. constants.KEY_ATTACK_TIMES) or 0
             local block_times_attack = utils.dict_get(dict, site_prefix .. constants.KEY_BLOCK_TIMES_ATTACK) or 0
-            local block_times_captcha = utils.dict_get(dict, site_prefix .. constants.KEY_BLOCK_TIMES_CAPTCHA) or 0
+            local captcha_serve_times = utils.dict_get(dict, site_prefix .. constants.KEY_CAPTCHA_SERVE_TIMES) or 0
             local block_times_cc = utils.dict_get(dict, site_prefix .. constants.KEY_BLOCK_TIMES_CC) or 0
             local captcha_pass_times = utils.dict_get(dict, site_prefix .. constants.KEY_CAPTCHA_PASS_TIMES) or 0
+            local captcha_fail_times = utils.dict_get(dict, site_prefix .. constants.KEY_CAPTCHA_FAIL_TIMES) or 0
 
-            local block_times = block_times_attack + block_times_captcha + block_times_cc
+            local block_times = block_times_attack + block_times_cc
 
             wafStatus = {http4xx = http4xx, http5xx = http5xx, request_times = request_times,
                         attack_times = attack_times, block_times = block_times, block_times_attack = block_times_attack,
-                        block_times_captcha = block_times_captcha, block_times_cc = block_times_cc, captcha_pass_times = captcha_pass_times}
+                        captcha_serve_times = captcha_serve_times, block_times_cc = block_times_cc, captcha_pass_times = captcha_pass_times,
+                        captcha_fail_times = captcha_fail_times}
         end
 
         -- 4xx 去掉 WAF 自身拦截：攻击拦截和 CC 拦截都由 WAF 返回 403，会混进 4xx。

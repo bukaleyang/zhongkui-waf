@@ -225,6 +225,18 @@ local function store_del(key)
     ngx.shared.dict_captcha:delete(key)
 end
 
+-- 批量删除（Redis pipeline / 共享字典逐个 delete）
+local function store_del_many(keys)
+    if is_system_option_on("redis") then
+        redis_cli.bath_del(keys)
+        return
+    end
+    local dict = ngx.shared.dict_captcha
+    for i = 1, #keys do
+        dict:delete(keys[i])
+    end
+end
+
 local function store_incr(key, exptime)
     if is_system_option_on("redis") then
         return redis_cli.incr(key, exptime)
@@ -732,6 +744,8 @@ local function js_challenge()
     local host = ctx.server_name
     local key_captcha = constants.KEY_CAPTCHA_PREFIX .. md5(ip .. ua .. host .. SECRET)
     local key_cooldown = key_captcha .. ":cooldown"
+    local key_served = key_captcha .. ":served"
+    local key_serve_ip = constants.KEY_CAPTCHA_PREFIX .. "serve:" .. tostring(ip)
     -- 失败次数阈值由配置决定；冷却时长固定 60 秒
     local max_fail = tonumber(captcha.maxFailTimes) or 3
     local cooldown_seconds = 60
@@ -749,9 +763,7 @@ local function js_challenge()
     if uri == '/captcha/challenge' then
         local challenge_result = { result = 'fail' }
 
-        -- 该次失败是否计入升级计数（maxFailTimes）：在评分判定时置位，供下方失败计数块读取。
-        -- 提升到验证分支顶层作用域：评分判定深嵌套，而计数块在较浅作用域，若在判定块内
-        -- local 声明则计数块读到的是 nil（不可见），会导致永远不计数（线上曾踩此坑）。
+        -- 该次失败是否计入升级计数（maxFailTimes）：评分判定时置位，下方失败计数块读取。
         local countable_fail = false
 
         -- 排障字段：协议层失败（签名/时间窗）时记录具体原因
@@ -976,15 +988,7 @@ local function js_challenge()
                                     elseif total_score >= score_threshold_pass then
                                         challenge_result = { result = 'success', score = total_score }
 
-                                        if is_system_option_on("redis") then
-                                            redis_cli.bath_del({ key_captcha, key_cooldown, constants.KEY_CAPTCHA_PREFIX ..
-                                            "serve:" .. tostring(ip) })
-                                        else
-                                            local limit = ngx.shared.dict_captcha
-                                            limit:delete(key_captcha)
-                                            limit:delete(key_cooldown)
-                                            limit:delete(constants.KEY_CAPTCHA_PREFIX .. "serve:" .. tostring(ip))
-                                        end
+                                        store_del_many({ key_captcha, key_cooldown, key_serve_ip, key_served })
 
                                         _M.set_access_token()
                                         ngx.ctx.is_captcha_pass = true
@@ -1012,14 +1016,14 @@ local function js_challenge()
                                     }
                                 end
                             end
-                            -- 失败计数/升级：仅在"消耗了有效 nonce 且判定为可计数的硬失败"时 +1
-                            -- 页面/子资源请求、签名/时间/nonce 协议失败、challenge 结果、probe 失败、验证过期一律不计
+                            -- 升级计数（maxFailTimes）：仅消耗有效 nonce 且判定为硬失败时 +1；
+                            -- 与统计指标 captcha_fail_times 无关（后者记录所有未通过的验证 POST）
                             if challenge_ok and countable_fail then
                                 local fails = store_incr(key_captcha, verify_window) or 0
                                 if tonumber(fails) >= max_fail then
                                     -- 超过最大失败次数：进入冷却期（冷却期内后续请求返回 429）；是否拉黑 IP 由规则表 autoIpBlock 控制（默认 OFF 不封禁）
                                     store_set(key_cooldown, 1, cooldown_seconds)
-                                    store_del(key_captcha)
+                                    store_del_many({ key_captcha, key_served })
                                     if rule_table and ip then
                                         block_ip(ip, rule_table)
                                     end
@@ -1117,6 +1121,12 @@ local function js_challenge()
         end
 
         local data_json = cjson_encode(challenge_result)
+
+        -- 验证 POST 未通过计入失败（尝试级，可重试）；通过由 is_captcha_pass 计数
+        if challenge_result.result ~= 'success' then
+            ngx.ctx.captcha_verify_fail = true
+        end
+
         ngx.print(data_json)
 
         return ngx.exit(ngx.HTTP_OK)
@@ -1131,8 +1141,7 @@ local function js_challenge()
     -- 防止攻击者持续刷新挑战页把 nonce/formula 写满共享字典或 Redis（DoS）。
     -- 按 IP 统计（而非 ip+ua+host）：UA 轮换攻击无法绕过；NAT 后多用户共享出口 IP 亦在阈值内。
     -- 注意 check_captcha 会在 pending 期间对页面/子资源请求反复重出题，正常页面子资源数远小于该阈值。
-    local key_serve = constants.KEY_CAPTCHA_PREFIX .. "serve:" .. tostring(ip)
-    local serve_count = store_incr(key_serve, verify_window) or 0
+    local serve_count = store_incr(key_serve_ip, verify_window) or 0
     if serve_count > MAX_CHALLENGE_SERVES_PER_WINDOW then
         ngx.log(ngx.ERR, "captcha serve limit exceeded for ip=", tostring(ip),
             " count=", tostring(serve_count),
@@ -1211,9 +1220,14 @@ local function js_challenge()
     html = ngxgsub(html, "\\$challenge-id", challenge_id, "jo")
     html = ngxgsub(html, "\\$probe-token", probe_token, "jo")
 
-    -- 版本注释：curl 挑战页即可确认线上部署的前端/后端版本（排查"线上是旧版"）
+    -- 版本标记：便于从挑战页确认部署版本
     html = html .. "<!-- captcha:ver=" .. CAPTCHA_VERSION .. " -->"
 
+    -- 同一验证会话只计一次下发：pending 期间的页面/子资源请求与失败重试都不重复累加。
+    -- 冷却或出题频率超限的 429 不经过此处，不计入下发数。
+    if store_add(key_served, verify_window) then
+        ngx.ctx.is_captcha_serve = true
+    end
     ngx.print(html)
 
     return ngx.exit(ngx.HTTP_OK)
@@ -1307,19 +1321,16 @@ function _M.check_captcha()
         return too_many_requests()
     end
 
-    -- 挑战进行中：继续出题（不计次数）
+    -- 验证进行中：继续出题（同一会话不重复计下发数）
     if store_get(key) then
         local module = get_site_security_modules("captcha")
         local rule_table = module.rules[1]
         do_captcha(module.moduleName, rule_table)
     elseif ngx.var.uri == '/captcha/challenge' and ngx.req.get_method() == 'POST' then
-        -- 止血 + 诊断：POST 验证但查无 pending key。绝不能放行到源站——
-        -- 源站 Resin 对 /captcha/challenge 没有 POST 处理器（只允许 GET/HEAD），放行会回 405，
-        -- 导致用户挑战页 JS 拿不到合法响应、挑战永远不过（表现为源站 42B/405 洪峰 + 用户卡死）。
-        -- 这里 WAF 无条件接管并返回 fail JSON：挑战页 JS 收到 fail 会 reload 重新出题（重新 serve → 重新种 key），
-        -- 下一次 POST 即可正常验证，用户自愈。
-        -- 根因（为何无 key）通常是：挑战页被缓存 / verify_window 过期 / 出题与验证的 ip|ua|host 不一致。
-        -- 限流：每 IP 60s 内最多记 3 条，避免探测流量打爆 error.log。
+        -- 无 pending 会话的验证 POST：WAF 直接返回 fail JSON，不转发到源站。
+        -- 挑战页 JS 收到 fail 会 reload 重新出题，用户自愈。
+        -- 该请求不计入下发/通过/失败，避免脚本随机 POST 刷高失败数。
+        -- 每 IP 60 秒最多记录 3 条诊断日志。
         local key_diag = constants.KEY_CAPTCHA_PREFIX .. "diag:" .. tostring(ip)
         local n = store_incr(key_diag, 60)
         if n and n <= 3 then

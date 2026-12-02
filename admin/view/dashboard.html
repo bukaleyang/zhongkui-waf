@@ -61,7 +61,7 @@
 					</div>
 				</div>
 			</div>
-			<div class="layui-col-md8">
+			<div class="layui-col-md6">
 				<div class="layui-card">
 					<div class="layui-card-body">
 						<div class="layui-row">
@@ -73,28 +73,33 @@
 							<div class="layui-col-md3 layui-padding-1 layui-font-24">
 								<div id="block_times">0</div>
 							</div>
-							<div class="layui-col-md9 layui-padding-1 layui-font-14">
+							<div class="layui-col-md9 layui-col-xs9 layui-padding-1 layui-font-14">
 								<div class="layui-row">
-									<div class="layui-col-md4">攻击阻断：<span id="block_times_attack">0</span></div>
-									<div class="layui-col-md4">人机验证：<span id="block_times_captcha">0</span></div>
-									<div class="layui-col-md4">CC拦截：<span id="block_times_cc">0</span></div>
+									<div class="layui-col-md6 layui-col-xs6">攻击阻断：<span id="block_times_attack">0</span></div>
+									<div class="layui-col-md6 layui-col-xs6">CC拦截：<span id="block_times_cc">0</span></div>
 								</div>
 							</div>
 						</div>
 					</div>
 				</div>
 			</div>
-			<div class="layui-col-md2">
+			<div class="layui-col-md4">
 				<div class="layui-card">
 					<div class="layui-card-body">
-						<div class="layui-row layui-padding-1">
-							<div class="layui-col-md12">
-								<div>人机验证通过</div>
+						<div class="layui-row">
+							<div class="layui-col-md12 layui-padding-1">
+								<div>人机验证次数</div>
 							</div>
 						</div>
-						<div class="layui-row layui-padding-1">
-							<div class="layui-col-md12 layui-font-24">
-								<div id="captcha_pass_times">0</div>
+						<div class="layui-row">
+							<div class="layui-col-md3 layui-col-xs3 layui-padding-1 layui-font-24">
+								<div id="captcha_serve_times">0</div>
+							</div>
+							<div class="layui-col-md9 layui-col-xs9 layui-padding-1 layui-font-14">
+								<div class="layui-row">
+									<div class="layui-col-md6 layui-col-xs6">通过：<span id="captcha_pass_times">0</span></div>
+									<div class="layui-col-md6 layui-col-xs6">失败：<span id="captcha_fail_times">0</span></div>
+								</div>
 							</div>
 						</div>
 					</div>
@@ -638,9 +643,10 @@
 						var request_times = wafStatus.request_times ? wafStatus.request_times : 0;
 						var block_times = wafStatus.block_times ? wafStatus.block_times : 0;
 						var block_times_attack = wafStatus.block_times_attack ? wafStatus.block_times_attack : 0;
-						var block_times_captcha = wafStatus.block_times_captcha ? wafStatus.block_times_captcha : 0;
+						var captcha_serve_times = wafStatus.captcha_serve_times ? wafStatus.captcha_serve_times : 0;
 						var block_times_cc = wafStatus.block_times_cc ? wafStatus.block_times_cc : 0;
 						var captcha_pass_times = wafStatus.captcha_pass_times ? wafStatus.captcha_pass_times : 0;
+						var captcha_fail_times = wafStatus.captcha_fail_times ? wafStatus.captcha_fail_times : 0;
 
 						var http4xxPercent = request_times > 0 ? http4xx / request_times : 0;
 						var http5xxPercent = request_times > 0 ? http5xx / request_times : 0;
@@ -648,9 +654,10 @@
 						setCount('#request_times', request_times);
 						setCount('#block_times', block_times);
 						setCount('#block_times_attack', block_times_attack);
-						setCount('#block_times_captcha', block_times_captcha);
+						setCount('#captcha_serve_times', captcha_serve_times);
 						setCount('#block_times_cc', block_times_cc);
 						setCount('#captcha_pass_times', captcha_pass_times);
+						setCount('#captcha_fail_times', captcha_fail_times);
 						setCount('#http4xx', http4xx);
 						setCount('#http5xx', http5xx);
 						$('#http4xxPercent').text((http4xxPercent.toFixed(2) > 0 ? http4xxPercent.toFixed(2) : 0) + '%');

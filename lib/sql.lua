@@ -35,6 +35,7 @@ local PURGE_DEFAULT_DAYS = 180
 
 local SQL_CHECK_TABLE = [[SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.TABLES WHERE table_schema='%s' AND table_name='%s']]
 local SQL_CHECK_INDEX = [[SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.STATISTICS WHERE table_schema=DATABASE() AND table_name='%s' AND index_name='%s']]
+local SQL_CHECK_COLUMN = [[SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE table_schema=DATABASE() AND table_name='%s' AND column_name='%s']]
 local SQL_DELETE_EXPIRED_ATTACK_LOG = 'DELETE FROM attack_log WHERE request_time < DATE_SUB(NOW(), INTERVAL %d DAY) ORDER BY request_time LIMIT %d'
 
 local SQL_CREATE_TABLE_WAF_STATUS = [[
@@ -48,9 +49,10 @@ local SQL_CREATE_TABLE_WAF_STATUS = [[
         `attack_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '攻击请求数',
         `block_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '总拦截数',
         `block_times_attack` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '攻击拦截数',
-        `block_times_captcha` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '触发人机验证数',
+        `captcha_serve_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证下发次数（同会话只计一次）',
         `block_times_cc` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'cc拦截数',
         `captcha_pass_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证通过数',
+        `captcha_fail_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证失败数',
         `request_date` DATE NOT NULL COMMENT '日期',
         `update_time` datetime NULL,
         `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
@@ -59,7 +61,7 @@ local SQL_CREATE_TABLE_WAF_STATUS = [[
 ]]
 
 local SQL_INSERT_WAF_STATUS_HEAD = [[
-    INSERT INTO waf_status (site_id, server_name, http4xx, http5xx, request_times, attack_times, block_times, block_times_attack, block_times_captcha, block_times_cc, captcha_pass_times, request_date)
+    INSERT INTO waf_status (site_id, server_name, http4xx, http5xx, request_times, attack_times, block_times, block_times_attack, captcha_serve_times, block_times_cc, captcha_pass_times, captcha_fail_times, request_date)
     VALUES
 ]]
 
@@ -68,14 +70,15 @@ local SQL_INSERT_WAF_STATUS_TAIL = [[
     http5xx = http5xx + VALUES(http5xx),request_times = request_times + VALUES(request_times),
     attack_times = attack_times + VALUES(attack_times),block_times = block_times + VALUES(block_times),
     block_times_attack = block_times_attack + VALUES(block_times_attack),
-    block_times_captcha = block_times_captcha + VALUES(block_times_captcha),
+    captcha_serve_times = captcha_serve_times + VALUES(captcha_serve_times),
     block_times_cc = block_times_cc + VALUES(block_times_cc),
     captcha_pass_times = captcha_pass_times + VALUES(captcha_pass_times),
+    captcha_fail_times = captcha_fail_times + VALUES(captcha_fail_times),
     update_time = NOW();
 ]]
 
--- site_id, server_name, 4xx, 5xx, 请求数, 攻击数, 总拦截, 攻击拦截, 人机验证, cc拦截, 验证通过, 日期
-local WAF_STATUS_ROW_FORMAT = '(%u, %s, %u, %u, %u, %u, %u, %u, %u, %u, %u, %s)'
+-- site_id, server_name, 4xx, 5xx, 请求数, 攻击数, 总拦截, 攻击拦截, 人机验证下发, cc拦截, 验证通过, 验证失败, 日期
+local WAF_STATUS_ROW_FORMAT = '(%u, %s, %u, %u, %u, %u, %u, %u, %u, %u, %u, %u, %s)'
 
 -- request_date 是 DATE，直接用 CURDATE() 比较，可命中 idx_unique_waf_status_date_site
 local SQL_GET_TODAY_WAF_STATUS = [[SELECT * FROM waf_status WHERE request_date = CURDATE() AND site_id = @SITE_ID@ ORDER BY id DESC LIMIT 1;]]
@@ -98,9 +101,10 @@ local SQL_CREATE_TABLE_TRAFFIC_STATS = [[
         `attack_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '攻击请求数',
         `block_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '拦截数',
         `block_times_attack` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '攻击拦截数',
-        `block_times_captcha` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '触发人机验证数',
+        `captcha_serve_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证下发次数（同会话只计一次）',
         `block_times_cc` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'cc拦截数',
         `captcha_pass_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证通过数',
+        `captcha_fail_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证失败数',
 
         `request_date` DATE NOT NULL COMMENT '日期',
 
@@ -123,9 +127,10 @@ local SQL_CREATE_TABLE_TRAFFIC_STATS_COUNTRY_DAILY = [[
         `attack_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '攻击请求数',
         `block_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '拦截数',
         `block_times_attack` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '攻击拦截数',
-        `block_times_captcha` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '触发人机验证数',
+        `captcha_serve_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证下发次数（同会话只计一次）',
         `block_times_cc` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'cc拦截数',
         `captcha_pass_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证通过数',
+        `captcha_fail_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证失败数',
         `update_time` datetime NULL,
         `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (`id`),
@@ -147,9 +152,10 @@ local SQL_CREATE_TABLE_TRAFFIC_STATS_PROVINCE_DAILY = [[
         `attack_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '攻击请求数',
         `block_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '拦截数',
         `block_times_attack` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '攻击拦截数',
-        `block_times_captcha` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '触发人机验证数',
+        `captcha_serve_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证下发次数（同会话只计一次）',
         `block_times_cc` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'cc拦截数',
         `captcha_pass_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证通过数',
+        `captcha_fail_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证失败数',
         `update_time` datetime NULL,
         `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (`id`),
@@ -160,7 +166,7 @@ local SQL_CREATE_TABLE_TRAFFIC_STATS_PROVINCE_DAILY = [[
 -- 批量 upsert，避免逐城市单条 SQL 造成连接池/唯一索引写放大
 local SQL_INSERT_TRAFFIC_STATS_HEAD = [[
     INSERT INTO traffic_stats (ip_country_code, ip_country_cn, ip_country_en, ip_province_code, ip_province_cn, ip_province_en, ip_city_code, ip_city_cn, ip_city_en, request_times, attack_times, block_times,
-    block_times_attack, block_times_captcha, block_times_cc, captcha_pass_times, request_date)
+    block_times_attack, captcha_serve_times, block_times_cc, captcha_pass_times, captcha_fail_times, request_date)
     VALUES
 ]]
 
@@ -168,15 +174,16 @@ local SQL_INSERT_TRAFFIC_STATS_TAIL = [[
     ON DUPLICATE KEY UPDATE request_times = request_times + VALUES(request_times),
     attack_times = attack_times + VALUES(attack_times),block_times = block_times + VALUES(block_times),
     block_times_attack = block_times_attack + VALUES(block_times_attack),
-    block_times_captcha = block_times_captcha + VALUES(block_times_captcha),
+    captcha_serve_times = captcha_serve_times + VALUES(captcha_serve_times),
     block_times_cc = block_times_cc + VALUES(block_times_cc),
     captcha_pass_times = captcha_pass_times + VALUES(captcha_pass_times),
+    captcha_fail_times = captcha_fail_times + VALUES(captcha_fail_times),
     update_time = NOW();
 ]]
 
 local SQL_INSERT_TRAFFIC_STATS_COUNTRY_HEAD = [[
     INSERT INTO traffic_stats_country_daily (request_date, site_id, server_name, ip_country_code, ip_country_cn, ip_country_en, request_times, attack_times, block_times,
-    block_times_attack, block_times_captcha, block_times_cc, captcha_pass_times)
+    block_times_attack, captcha_serve_times, block_times_cc, captcha_pass_times, captcha_fail_times)
     VALUES
 ]]
 
@@ -185,15 +192,16 @@ local SQL_INSERT_TRAFFIC_STATS_COUNTRY_TAIL = [[
     attack_times = attack_times + VALUES(attack_times),
     block_times = block_times + VALUES(block_times),
     block_times_attack = block_times_attack + VALUES(block_times_attack),
-    block_times_captcha = block_times_captcha + VALUES(block_times_captcha),
+    captcha_serve_times = captcha_serve_times + VALUES(captcha_serve_times),
     block_times_cc = block_times_cc + VALUES(block_times_cc),
     captcha_pass_times = captcha_pass_times + VALUES(captcha_pass_times),
+    captcha_fail_times = captcha_fail_times + VALUES(captcha_fail_times),
     update_time = NOW();
 ]]
 
 local SQL_INSERT_TRAFFIC_STATS_PROVINCE_HEAD = [[
     INSERT INTO traffic_stats_province_daily (request_date, site_id, server_name, ip_country_code, ip_province_code, ip_province_cn, ip_province_en, request_times, attack_times, block_times,
-    block_times_attack, block_times_captcha, block_times_cc, captcha_pass_times)
+    block_times_attack, captcha_serve_times, block_times_cc, captcha_pass_times, captcha_fail_times)
     VALUES
 ]]
 
@@ -202,9 +210,10 @@ local SQL_INSERT_TRAFFIC_STATS_PROVINCE_TAIL = [[
     attack_times = attack_times + VALUES(attack_times),
     block_times = block_times + VALUES(block_times),
     block_times_attack = block_times_attack + VALUES(block_times_attack),
-    block_times_captcha = block_times_captcha + VALUES(block_times_captcha),
+    captcha_serve_times = captcha_serve_times + VALUES(captcha_serve_times),
     block_times_cc = block_times_cc + VALUES(block_times_cc),
     captcha_pass_times = captcha_pass_times + VALUES(captcha_pass_times),
+    captcha_fail_times = captcha_fail_times + VALUES(captcha_fail_times),
     update_time = NOW();
 ]]
 
@@ -216,9 +225,10 @@ local SQL_GET_RANGE_WAF_STATUS = [[
         COALESCE(SUM(attack_times), 0) AS attack_times,
         COALESCE(SUM(block_times), 0) AS block_times,
         COALESCE(SUM(block_times_attack), 0) AS block_times_attack,
-        COALESCE(SUM(block_times_captcha), 0) AS block_times_captcha,
+        COALESCE(SUM(captcha_serve_times), 0) AS captcha_serve_times,
         COALESCE(SUM(block_times_cc), 0) AS block_times_cc,
-        COALESCE(SUM(captcha_pass_times), 0) AS captcha_pass_times
+        COALESCE(SUM(captcha_pass_times), 0) AS captcha_pass_times,
+        COALESCE(SUM(captcha_fail_times), 0) AS captcha_fail_times
     FROM waf_status
     WHERE site_id = @SITE_ID@
       AND request_date >= CURDATE() - INTERVAL @DAYS@ DAY
@@ -242,7 +252,7 @@ local SQL_GET_RANGE_TRAFFIC_STATS = [[
 local SQL_GET_RANGE_WORLD_TRAFFIC_STATS = [[
     SELECT ip_country_code AS 'iso_code', MAX(ip_country_cn) AS 'name_cn', ip_country_en AS 'name_en',
         SUM(request_times) AS request_times,SUM(attack_times) AS attack_times,SUM(block_times) AS block_times,
-        SUM(block_times_attack) AS block_times_attack, SUM(block_times_captcha) AS block_times_captcha, SUM(block_times_cc) AS block_times_cc, SUM(captcha_pass_times) AS captcha_pass_times
+        SUM(block_times_attack) AS block_times_attack, SUM(captcha_serve_times) AS captcha_serve_times, SUM(block_times_cc) AS block_times_cc, SUM(captcha_pass_times) AS captcha_pass_times, SUM(captcha_fail_times) AS captcha_fail_times
     FROM traffic_stats_country_daily
     WHERE site_id = @SITE_ID@
       AND request_date >= CURDATE() - INTERVAL @DAYS@ DAY
@@ -267,7 +277,7 @@ local SQL_GET_RANGE_CHINA_TRAFFIC_STATS = [[
         END AS 'name_cn',
         MAX(ip_province_en) AS 'name_en',
         SUM(request_times) AS request_times,SUM(attack_times) AS attack_times,SUM(block_times) AS block_times,
-        SUM(block_times_attack) AS block_times_attack, SUM(block_times_captcha) AS block_times_captcha, SUM(block_times_cc) AS block_times_cc, SUM(captcha_pass_times) AS captcha_pass_times
+        SUM(block_times_attack) AS block_times_attack, SUM(captcha_serve_times) AS captcha_serve_times, SUM(block_times_cc) AS block_times_cc, SUM(captcha_pass_times) AS captcha_pass_times, SUM(captcha_fail_times) AS captcha_fail_times
     FROM traffic_stats_province_daily
     WHERE site_id = @SITE_ID@
       AND request_date >= CURDATE() - INTERVAL @DAYS@ DAY
@@ -388,16 +398,38 @@ function _M.check_table(premature)
     local tables = {
         {name = 'waf_status', sql = SQL_CREATE_TABLE_WAF_STATUS, indexes = {
             {name = 'idx_unique_waf_status_date_site', sql = 'ALTER TABLE waf_status ADD UNIQUE INDEX idx_unique_waf_status_date_site (request_date, site_id)'},
+        }, renames = {
+            -- 旧列名 block_times_captcha 与实际语义（人机验证下发次数）不符，改名保留历史数据
+            {old = 'block_times_captcha', new = 'captcha_serve_times',
+             sql = 'ALTER TABLE waf_status CHANGE COLUMN block_times_captcha captcha_serve_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证下发次数（同会话只计一次）\''},
+        }, columns = {
+            -- 存量库补列，可重复执行；列存在时跳过
+            {name = 'captcha_fail_times', sql = 'ALTER TABLE waf_status ADD COLUMN captcha_fail_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证失败数\' AFTER captcha_pass_times'},
         }},
         {name = 'traffic_stats', sql = SQL_CREATE_TABLE_TRAFFIC_STATS, indexes = {
             {name = 'idx_unique_traffic_stats_request_date', sql = 'ALTER TABLE traffic_stats ADD UNIQUE INDEX idx_unique_traffic_stats_request_date (ip_country_code, ip_province_en, ip_city_en, request_date)'},
             {name = 'idx_traffic_stats_request_date', sql = 'ALTER TABLE traffic_stats ADD INDEX idx_traffic_stats_request_date (request_date, ip_country_code)'},
+        }, renames = {
+            {old = 'block_times_captcha', new = 'captcha_serve_times',
+             sql = 'ALTER TABLE traffic_stats CHANGE COLUMN block_times_captcha captcha_serve_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证下发次数（同会话只计一次）\''},
+        }, columns = {
+            {name = 'captcha_fail_times', sql = 'ALTER TABLE traffic_stats ADD COLUMN captcha_fail_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证失败数\' AFTER captcha_pass_times'},
         }},
         {name = 'traffic_stats_country_daily', sql = SQL_CREATE_TABLE_TRAFFIC_STATS_COUNTRY_DAILY, indexes = {
             {name = 'idx_unique_traffic_stats_country_daily', sql = 'ALTER TABLE traffic_stats_country_daily ADD UNIQUE INDEX idx_unique_traffic_stats_country_daily (request_date, site_id, ip_country_code, ip_country_en)'},
+        }, renames = {
+            {old = 'block_times_captcha', new = 'captcha_serve_times',
+             sql = 'ALTER TABLE traffic_stats_country_daily CHANGE COLUMN block_times_captcha captcha_serve_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证下发次数（同会话只计一次）\''},
+        }, columns = {
+            {name = 'captcha_fail_times', sql = 'ALTER TABLE traffic_stats_country_daily ADD COLUMN captcha_fail_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证失败数\' AFTER captcha_pass_times'},
         }},
         {name = 'traffic_stats_province_daily', sql = SQL_CREATE_TABLE_TRAFFIC_STATS_PROVINCE_DAILY, indexes = {
             {name = 'idx_unique_traffic_stats_province_daily', sql = 'ALTER TABLE traffic_stats_province_daily ADD UNIQUE INDEX idx_unique_traffic_stats_province_daily (request_date, site_id, ip_country_code, ip_province_code, ip_province_en)'},
+        }, renames = {
+            {old = 'block_times_captcha', new = 'captcha_serve_times',
+             sql = 'ALTER TABLE traffic_stats_province_daily CHANGE COLUMN block_times_captcha captcha_serve_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证下发次数（同会话只计一次）\''},
+        }, columns = {
+            {name = 'captcha_fail_times', sql = 'ALTER TABLE traffic_stats_province_daily ADD COLUMN captcha_fail_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证失败数\' AFTER captcha_pass_times'},
         }},
         {name = 'attack_log', sql = SQL_CREATE_TABLE_ATTACK_LOG, indexes = {
             -- 纯时间范围统计使用单列索引，复合索引的 attack_type 会让索引项过大
@@ -440,6 +472,32 @@ function _M.check_table(premature)
                     local ok = mysql.query(idx.sql, nil, DDL_TIMEOUT)
                     if not ok then
                         ngx.log(ngx.ERR, 'failed to create index ', idx.name, ' on table ', name)
+                    end
+                end
+            end
+
+            -- 兼容存量表：旧列改名（MySQL 5.7 无 RENAME COLUMN，用 CHANGE 保留数据），已改名则跳过
+            for _, rn in ipairs(t.renames or {}) do
+                local old_res = mysql.query(format(SQL_CHECK_COLUMN, name, rn.old))
+                local new_res = mysql.query(format(SQL_CHECK_COLUMN, name, rn.new))
+                local old_exists = old_res and old_res[1] and old_res[1].c == '1'
+                local new_exists = new_res and new_res[1] and new_res[1].c == '1'
+
+                if old_exists and not new_exists then
+                    local ok = mysql.query(rn.sql, nil, DDL_TIMEOUT)
+                    if not ok then
+                        ngx.log(ngx.ERR, 'failed to rename column ', rn.old, ' to ', rn.new, ' on table ', name)
+                    end
+                end
+            end
+
+            -- 兼容存量表：列不存在时补加（例如新增的统计字段），已存在则跳过
+            for _, col in ipairs(t.columns or {}) do
+                local r = mysql.query(format(SQL_CHECK_COLUMN, name, col.name))
+                if r and r[1] and r[1].c == '0' then
+                    local ok = mysql.query(col.sql, nil, DDL_TIMEOUT)
+                    if not ok then
+                        ngx.log(ngx.ERR, 'failed to add column ', col.name, ' on table ', name)
                     end
                 end
             end
@@ -500,11 +558,11 @@ local TRAFFIC_STATS_KEY_TTL = 3600
 local CITY_KEY_PATTERN = '^(\\d+):(.*?)_(.*?)_(.*?)_(.*?)_(.*?)_(.*?)_(.*?)_(.*?)_(.*?):'
 -- 不带站点前缀的旧 key 按 site_id=0 解析
 local CITY_KEY_PATTERN_LEGACY = '^(.*?)_(.*?)_(.*?)_(.*?)_(.*?)_(.*?)_(.*?)_(.*?)_(.*?):'
-local CITY_ROW_FORMAT = '(%s, %s, %s, %s, %s, %s, %s, %s, %s, %u, %u, %u, %u, %u, %u, %u, %s)'
+local CITY_ROW_FORMAT = '(%s, %s, %s, %s, %s, %s, %s, %s, %s, %u, %u, %u, %u, %u, %u, %u, %u, %s)'
 -- request_date, site_id, server_name, 国家字段, 各项计数
-local COUNTRY_ROW_FORMAT = '(%s, %u, %s, %s, %s, %s, %u, %u, %u, %u, %u, %u, %u)'
+local COUNTRY_ROW_FORMAT = '(%s, %u, %s, %s, %s, %s, %u, %u, %u, %u, %u, %u, %u, %u)'
 -- request_date, site_id, server_name, 国家代码, 省份字段, 各项计数
-local PROVINCE_ROW_FORMAT = '(%s, %u, %s, %s, %s, %s, %s, %u, %u, %u, %u, %u, %u, %u)'
+local PROVINCE_ROW_FORMAT = '(%s, %u, %s, %s, %s, %s, %s, %u, %u, %u, %u, %u, %u, %u, %u)'
 
 -- 站点id -> 主域名，落库时冗余保存，站点删除后仍能识别数据归属
 local function get_site_name_map()
@@ -533,19 +591,21 @@ local function new_stats_acc(code, cn, en, site_id)
         request = 0,
         attack = 0,
         block_attack = 0,
-        block_captcha = 0,
+        captcha_serve = 0,
         block_cc = 0,
-        captcha_pass = 0
+        captcha_pass = 0,
+        captcha_fail = 0
     }
 end
 
-local function add_stats_acc(acc, request_times, attack_times, block_times_attack, block_times_captcha, block_times_cc, captcha_pass_times)
+local function add_stats_acc(acc, request_times, attack_times, block_times_attack, captcha_serve_times, block_times_cc, captcha_pass_times, captcha_fail_times)
     acc.request = acc.request + request_times
     acc.attack = acc.attack + attack_times
     acc.block_attack = acc.block_attack + block_times_attack
-    acc.block_captcha = acc.block_captcha + block_times_captcha
+    acc.captcha_serve = acc.captcha_serve + captcha_serve_times
     acc.block_cc = acc.block_cc + block_times_cc
     acc.captcha_pass = acc.captcha_pass + captcha_pass_times
+    acc.captcha_fail = acc.captcha_fail + captcha_fail_times
 end
 
 local function exec_stats_batch(head, tail, rows, count, table_name)
@@ -594,25 +654,27 @@ function _M.update_traffic_stats()
         if m then
             local prefix = m[0]
 
-            -- 每个城市有 6 个计数 key，按城市前缀去重，避免重复读取和重复计数。
+            -- 每个城市有 7 个计数 key，按城市前缀去重，避免重复读取和重复计数。
             if not seen[prefix] then
                 seen[prefix] = true
 
                 local request_times = utils.dict_get(dict, prefix .. constants.KEY_REQUEST_TIMES) or 0
                 local attack_times = utils.dict_get(dict, prefix .. constants.KEY_ATTACK_TIMES) or 0
                 local block_times_attack = utils.dict_get(dict, prefix .. constants.KEY_BLOCK_TIMES_ATTACK) or 0
-                local block_times_captcha = utils.dict_get(dict, prefix .. constants.KEY_BLOCK_TIMES_CAPTCHA) or 0
+                local captcha_serve_times = utils.dict_get(dict, prefix .. constants.KEY_CAPTCHA_SERVE_TIMES) or 0
                 local block_times_cc = utils.dict_get(dict, prefix .. constants.KEY_BLOCK_TIMES_CC) or 0
                 local captcha_pass_times = utils.dict_get(dict, prefix .. constants.KEY_CAPTCHA_PASS_TIMES) or 0
+                local captcha_fail_times = utils.dict_get(dict, prefix .. constants.KEY_CAPTCHA_FAIL_TIMES) or 0
 
-                if request_times > 0 or attack_times > 0 or block_times_attack > 0 or block_times_captcha > 0 or block_times_cc > 0 or captcha_pass_times > 0 then
+                if request_times > 0 or attack_times > 0 or block_times_attack > 0 or captcha_serve_times > 0 or block_times_cc > 0 or captcha_pass_times > 0 or captcha_fail_times > 0 then
                     -- 重置时带上 TTL；不带 TTL 的 set 会清除过期时间，历史城市 key 会永久占用共享字典。
                     utils.dict_set(dict, prefix .. constants.KEY_REQUEST_TIMES, 0, TRAFFIC_STATS_KEY_TTL)
                     utils.dict_set(dict, prefix .. constants.KEY_ATTACK_TIMES, 0, TRAFFIC_STATS_KEY_TTL)
                     utils.dict_set(dict, prefix .. constants.KEY_BLOCK_TIMES_ATTACK, 0, TRAFFIC_STATS_KEY_TTL)
-                    utils.dict_set(dict, prefix .. constants.KEY_BLOCK_TIMES_CAPTCHA, 0, TRAFFIC_STATS_KEY_TTL)
+                    utils.dict_set(dict, prefix .. constants.KEY_CAPTCHA_SERVE_TIMES, 0, TRAFFIC_STATS_KEY_TTL)
                     utils.dict_set(dict, prefix .. constants.KEY_BLOCK_TIMES_CC, 0, TRAFFIC_STATS_KEY_TTL)
                     utils.dict_set(dict, prefix .. constants.KEY_CAPTCHA_PASS_TIMES, 0, TRAFFIC_STATS_KEY_TTL)
+                    utils.dict_set(dict, prefix .. constants.KEY_CAPTCHA_FAIL_TIMES, 0, TRAFFIC_STATS_KEY_TTL)
 
                     local country_code = m[offset] or ''
                     local country_cn = m[offset + 1] or ''
@@ -651,7 +713,7 @@ function _M.update_traffic_stats()
                         city.geo = {country_code, country_cn, country_en, province_code, province_cn, province_en, city_code, city_cn, city_en}
                         city_accs[city_key] = city
                     end
-                    add_stats_acc(city, request_times, attack_times, block_times_attack, block_times_captcha, block_times_cc, captcha_pass_times)
+                    add_stats_acc(city, request_times, attack_times, block_times_attack, captcha_serve_times, block_times_cc, captcha_pass_times, captcha_fail_times)
 
                     -- 国家级汇总（唯一键为 code + en，避免中文名偶发为空时拆成两行）
                     local country_key = country_code .. '\1' .. country_en
@@ -660,7 +722,7 @@ function _M.update_traffic_stats()
                         country = new_stats_acc(country_code, country_cn, country_en)
                         country_accs[country_key] = country
                     end
-                    add_stats_acc(country, request_times, attack_times, block_times_attack, block_times_captcha, block_times_cc, captcha_pass_times)
+                    add_stats_acc(country, request_times, attack_times, block_times_attack, captcha_serve_times, block_times_cc, captcha_pass_times, captcha_fail_times)
 
                     -- 省级汇总（唯一键为 code + en；空 code 的香港/澳门/未知靠 en 区分）
                     local province_key = country_code .. '\1' .. province_code .. '\1' .. province_en
@@ -670,7 +732,7 @@ function _M.update_traffic_stats()
                         province.country_code = country_code
                         province_accs[province_key] = province
                     end
-                    add_stats_acc(province, request_times, attack_times, block_times_attack, block_times_captcha, block_times_cc, captcha_pass_times)
+                    add_stats_acc(province, request_times, attack_times, block_times_attack, captcha_serve_times, block_times_cc, captcha_pass_times, captcha_fail_times)
 
                     -- 站点维度：未匹配到站点配置的请求（site_id=0）只计入全局行
                     if site_id > 0 then
@@ -680,7 +742,7 @@ function _M.update_traffic_stats()
                             site_country = new_stats_acc(country_code, country_cn, country_en, site_id)
                             site_country_accs[skey] = site_country
                         end
-                        add_stats_acc(site_country, request_times, attack_times, block_times_attack, block_times_captcha, block_times_cc, captcha_pass_times)
+                        add_stats_acc(site_country, request_times, attack_times, block_times_attack, captcha_serve_times, block_times_cc, captcha_pass_times, captcha_fail_times)
 
                         skey = site_id .. '\1' .. province_key
                         local site_province = site_province_accs[skey]
@@ -689,7 +751,7 @@ function _M.update_traffic_stats()
                             site_province.country_code = country_code
                             site_province_accs[skey] = site_province
                         end
-                        add_stats_acc(site_province, request_times, attack_times, block_times_attack, block_times_captcha, block_times_cc, captcha_pass_times)
+                        add_stats_acc(site_province, request_times, attack_times, block_times_attack, captcha_serve_times, block_times_cc, captcha_pass_times, captcha_fail_times)
                     end
                 end
             end
@@ -706,8 +768,8 @@ function _M.update_traffic_stats()
             quote_sql_str(geo[1]), quote_sql_str(geo[2]), quote_sql_str(geo[3]),
             quote_sql_str(geo[4]), quote_sql_str(geo[5]), quote_sql_str(geo[6]),
             quote_sql_str(geo[7]), quote_sql_str(geo[8]), quote_sql_str(geo[9]),
-            c.request, c.attack, c.block_attack + c.block_captcha + c.block_cc,
-            c.block_attack, c.block_captcha, c.block_cc, c.captcha_pass,
+            c.request, c.attack, c.block_attack + c.block_cc,
+            c.block_attack, c.captcha_serve, c.block_cc, c.captcha_pass, c.captcha_fail,
             quote_sql_str(today))
 
         if city_count >= TRAFFIC_STATS_BATCH_SIZE then
@@ -726,16 +788,16 @@ function _M.update_traffic_stats()
         country_rows[country_count] = format(COUNTRY_ROW_FORMAT,
             quote_sql_str(today), 0, quote_sql_str(''),
             quote_sql_str(c.code), quote_sql_str(c.cn), quote_sql_str(c.en),
-            c.request, c.attack, c.block_attack + c.block_captcha + c.block_cc,
-            c.block_attack, c.block_captcha, c.block_cc, c.captcha_pass)
+            c.request, c.attack, c.block_attack + c.block_cc,
+            c.block_attack, c.captcha_serve, c.block_cc, c.captcha_pass, c.captcha_fail)
     end
     for _, c in pairs(site_country_accs) do
         country_count = country_count + 1
         country_rows[country_count] = format(COUNTRY_ROW_FORMAT,
             quote_sql_str(today), c.site_id, quote_sql_str(site_names[c.site_id] or ''),
             quote_sql_str(c.code), quote_sql_str(c.cn), quote_sql_str(c.en),
-            c.request, c.attack, c.block_attack + c.block_captcha + c.block_cc,
-            c.block_attack, c.block_captcha, c.block_cc, c.captcha_pass)
+            c.request, c.attack, c.block_attack + c.block_cc,
+            c.block_attack, c.captcha_serve, c.block_cc, c.captcha_pass, c.captcha_fail)
     end
     exec_stats_batch(SQL_INSERT_TRAFFIC_STATS_COUNTRY_HEAD, SQL_INSERT_TRAFFIC_STATS_COUNTRY_TAIL, country_rows, country_count, 'traffic_stats_country_daily')
 
@@ -746,23 +808,24 @@ function _M.update_traffic_stats()
         province_rows[province_count] = format(PROVINCE_ROW_FORMAT,
             quote_sql_str(today), 0, quote_sql_str(''),
             quote_sql_str(p.country_code), quote_sql_str(p.code), quote_sql_str(p.cn), quote_sql_str(p.en),
-            p.request, p.attack, p.block_attack + p.block_captcha + p.block_cc,
-            p.block_attack, p.block_captcha, p.block_cc, p.captcha_pass)
+            p.request, p.attack, p.block_attack + p.block_cc,
+            p.block_attack, p.captcha_serve, p.block_cc, p.captcha_pass, p.captcha_fail)
     end
     for _, p in pairs(site_province_accs) do
         province_count = province_count + 1
         province_rows[province_count] = format(PROVINCE_ROW_FORMAT,
             quote_sql_str(today), p.site_id, quote_sql_str(site_names[p.site_id] or ''),
             quote_sql_str(p.country_code), quote_sql_str(p.code), quote_sql_str(p.cn), quote_sql_str(p.en),
-            p.request, p.attack, p.block_attack + p.block_captcha + p.block_cc,
-            p.block_attack, p.block_captcha, p.block_cc, p.captcha_pass)
+            p.request, p.attack, p.block_attack + p.block_cc,
+            p.block_attack, p.captcha_serve, p.block_cc, p.captcha_pass, p.captcha_fail)
     end
     exec_stats_batch(SQL_INSERT_TRAFFIC_STATS_PROVINCE_HEAD, SQL_INSERT_TRAFFIC_STATS_PROVINCE_TAIL, province_rows, province_count, 'traffic_stats_province_daily')
 end
 
 local WAF_STATUS_METRICS = {
     constants.KEY_HTTP_4XX, constants.KEY_HTTP_5XX, constants.KEY_REQUEST_TIMES, constants.KEY_ATTACK_TIMES,
-    constants.KEY_BLOCK_TIMES_ATTACK, constants.KEY_BLOCK_TIMES_CAPTCHA, constants.KEY_BLOCK_TIMES_CC, constants.KEY_CAPTCHA_PASS_TIMES
+    constants.KEY_BLOCK_TIMES_ATTACK, constants.KEY_CAPTCHA_SERVE_TIMES, constants.KEY_BLOCK_TIMES_CC,
+    constants.KEY_CAPTCHA_PASS_TIMES, constants.KEY_CAPTCHA_FAIL_TIMES
 }
 
 -- 归零后带 1 小时 TTL，避免零值 key 永久占用共享字典
@@ -806,7 +869,7 @@ function _M.update_waf_status()
     local function append_row(site_id, server_name, v)
         count = count + 1
         rows[count] = format(WAF_STATUS_ROW_FORMAT, site_id, quote_sql_str(server_name),
-            v[1], v[2], v[3], v[4], v[5] + v[6] + v[7], v[5], v[6], v[7], v[8], today)
+            v[1], v[2], v[3], v[4], v[5] + v[7], v[5], v[6], v[7], v[8], v[9], today)
     end
 
     append_row(0, '', values)
