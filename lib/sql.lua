@@ -52,7 +52,7 @@ local SQL_CREATE_TABLE_WAF_STATUS = [[
         `captcha_serve_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证下发次数（同会话只计一次）',
         `block_times_cc` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'cc拦截数',
         `captcha_pass_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证通过数',
-        `captcha_fail_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证失败数',
+        `captcha_fail_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证失败次数',
         `request_date` DATE NOT NULL COMMENT '日期',
         `update_time` datetime NULL,
         `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
@@ -104,7 +104,7 @@ local SQL_CREATE_TABLE_TRAFFIC_STATS = [[
         `captcha_serve_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证下发次数（同会话只计一次）',
         `block_times_cc` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'cc拦截数',
         `captcha_pass_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证通过数',
-        `captcha_fail_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证失败数',
+        `captcha_fail_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证失败次数',
 
         `request_date` DATE NOT NULL COMMENT '日期',
 
@@ -130,7 +130,7 @@ local SQL_CREATE_TABLE_TRAFFIC_STATS_COUNTRY_DAILY = [[
         `captcha_serve_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证下发次数（同会话只计一次）',
         `block_times_cc` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'cc拦截数',
         `captcha_pass_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证通过数',
-        `captcha_fail_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证失败数',
+        `captcha_fail_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证失败次数',
         `update_time` datetime NULL,
         `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (`id`),
@@ -155,7 +155,7 @@ local SQL_CREATE_TABLE_TRAFFIC_STATS_PROVINCE_DAILY = [[
         `captcha_serve_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证下发次数（同会话只计一次）',
         `block_times_cc` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'cc拦截数',
         `captcha_pass_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证通过数',
-        `captcha_fail_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证失败数',
+        `captcha_fail_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '人机验证失败次数',
         `update_time` datetime NULL,
         `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (`id`),
@@ -404,7 +404,7 @@ function _M.check_table(premature)
              sql = 'ALTER TABLE waf_status CHANGE COLUMN block_times_captcha captcha_serve_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证下发次数（同会话只计一次）\''},
         }, columns = {
             -- 存量库补列，可重复执行；列存在时跳过
-            {name = 'captcha_fail_times', sql = 'ALTER TABLE waf_status ADD COLUMN captcha_fail_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证失败数\' AFTER captcha_pass_times'},
+            {name = 'captcha_fail_times', sql = 'ALTER TABLE waf_status ADD COLUMN captcha_fail_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证失败次数\' AFTER captcha_pass_times'},
         }},
         {name = 'traffic_stats', sql = SQL_CREATE_TABLE_TRAFFIC_STATS, indexes = {
             {name = 'idx_unique_traffic_stats_request_date', sql = 'ALTER TABLE traffic_stats ADD UNIQUE INDEX idx_unique_traffic_stats_request_date (ip_country_code, ip_province_en, ip_city_en, request_date)'},
@@ -413,7 +413,7 @@ function _M.check_table(premature)
             {old = 'block_times_captcha', new = 'captcha_serve_times',
              sql = 'ALTER TABLE traffic_stats CHANGE COLUMN block_times_captcha captcha_serve_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证下发次数（同会话只计一次）\''},
         }, columns = {
-            {name = 'captcha_fail_times', sql = 'ALTER TABLE traffic_stats ADD COLUMN captcha_fail_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证失败数\' AFTER captcha_pass_times'},
+            {name = 'captcha_fail_times', sql = 'ALTER TABLE traffic_stats ADD COLUMN captcha_fail_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证失败次数\' AFTER captcha_pass_times'},
         }},
         {name = 'traffic_stats_country_daily', sql = SQL_CREATE_TABLE_TRAFFIC_STATS_COUNTRY_DAILY, indexes = {
             {name = 'idx_unique_traffic_stats_country_daily', sql = 'ALTER TABLE traffic_stats_country_daily ADD UNIQUE INDEX idx_unique_traffic_stats_country_daily (request_date, site_id, ip_country_code, ip_country_en)'},
@@ -421,7 +421,7 @@ function _M.check_table(premature)
             {old = 'block_times_captcha', new = 'captcha_serve_times',
              sql = 'ALTER TABLE traffic_stats_country_daily CHANGE COLUMN block_times_captcha captcha_serve_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证下发次数（同会话只计一次）\''},
         }, columns = {
-            {name = 'captcha_fail_times', sql = 'ALTER TABLE traffic_stats_country_daily ADD COLUMN captcha_fail_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证失败数\' AFTER captcha_pass_times'},
+            {name = 'captcha_fail_times', sql = 'ALTER TABLE traffic_stats_country_daily ADD COLUMN captcha_fail_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证失败次数\' AFTER captcha_pass_times'},
         }},
         {name = 'traffic_stats_province_daily', sql = SQL_CREATE_TABLE_TRAFFIC_STATS_PROVINCE_DAILY, indexes = {
             {name = 'idx_unique_traffic_stats_province_daily', sql = 'ALTER TABLE traffic_stats_province_daily ADD UNIQUE INDEX idx_unique_traffic_stats_province_daily (request_date, site_id, ip_country_code, ip_province_code, ip_province_en)'},
@@ -429,7 +429,7 @@ function _M.check_table(premature)
             {old = 'block_times_captcha', new = 'captcha_serve_times',
              sql = 'ALTER TABLE traffic_stats_province_daily CHANGE COLUMN block_times_captcha captcha_serve_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证下发次数（同会话只计一次）\''},
         }, columns = {
-            {name = 'captcha_fail_times', sql = 'ALTER TABLE traffic_stats_province_daily ADD COLUMN captcha_fail_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证失败数\' AFTER captcha_pass_times'},
+            {name = 'captcha_fail_times', sql = 'ALTER TABLE traffic_stats_province_daily ADD COLUMN captcha_fail_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证失败次数\' AFTER captcha_pass_times'},
         }},
         {name = 'attack_log', sql = SQL_CREATE_TABLE_ATTACK_LOG, indexes = {
             -- 纯时间范围统计使用单列索引，复合索引的 attack_type 会让索引项过大

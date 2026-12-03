@@ -12,7 +12,7 @@ _M.KEY_BLOCK_TIMES_CC = 'block_times_cc'
 _M.KEY_CAPTCHA_PASS_TIMES = 'captcha_pass_times'
 -- 人机验证下发次数：同一次验证会话只计一次
 _M.KEY_CAPTCHA_SERVE_TIMES = 'captcha_serve_times'
--- 人机验证失败数：验证 POST 未通过（fail / challenge / 协议错误）
+-- 人机验证失败次数：验证 POST 未通过（fail / challenge / 协议错误）
 _M.KEY_CAPTCHA_FAIL_TIMES = 'captcha_fail_times'
 _M.KEY_ATTACK_PREFIX = 'attack_'
 _M.KEY_ATTACK_TYPE_PREFIX = 'attack_type_'
