@@ -261,7 +261,10 @@ local function count_waf_status()
     local ctx = ngx.ctx
 
     if status > 399 and status < 500 then
-        incr_count(dict, constants.KEY_HTTP_4XX, get_ttl)
+        -- 人机验证冷却 / 出题频率限制返回的 429 不计入 HTTP 4xx
+        if not (status == 429 and ctx.captcha_throttled) then
+            incr_count(dict, constants.KEY_HTTP_4XX, get_ttl)
+        end
     elseif status > 499 and status < 600 then
         incr_count(dict, constants.KEY_HTTP_5XX, get_ttl)
     end

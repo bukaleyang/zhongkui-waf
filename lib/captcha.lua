@@ -41,7 +41,7 @@ local function is_protection_mode()
 end
 
 -- 版本标记：用于线上确认部署的 captcha.lua 版本，配合 HTML 版本注释与失败日志 ver 字段
-local CAPTCHA_VERSION = "captcha.lua@1.12"
+local CAPTCHA_VERSION = "captcha.lua@1.13"
 
 -- 启动自检：核心共享字典缺失会直接导致 500 或验证全部失败，且静默难排查
 -- 字典由 nginx.conf http{} 中的 lua_shared_dict 声明（见 README.md）
@@ -206,6 +206,8 @@ end
 
 -- 429 拒：超过最大失败次数后的冷却期内不再出题
 local function too_many_requests()
+    -- 标记为验证限流，日志统计时不把该 429 计入 HTTP 4xx
+    ngx.ctx.captcha_throttled = true
     ngx.status = 429
     ngx.header.content_type = "application/json"
     ngx.print(cjson_encode({ result = "fail", reason = "尝试次数过多，请稍后重试" }))
