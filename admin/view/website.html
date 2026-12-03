@@ -175,7 +175,12 @@
 					<div class="layui-card-body">
 						<div class="layui-row">
 							<div class="layui-col-md12">
-								<table id="id-table-rules" lay-filter="filter-table-rules"></table>
+								<div class="layui-form" lay-filter="filter-site-inline">
+									<blockquote class="layui-elem-quote" id="globalWafTip" style="display:none;color:#e6a23c;line-height:24px;margin-bottom:10px;">
+										全局 WAF 已关闭，所有站点均无防护，防护模式与 Bot/CC/ACL 开关暂不可修改。请先在「网站防护 - 全局设置」中开启 WAF。
+									</blockquote>
+									<table id="id-table-rules" lay-filter="filter-table-rules"></table>
+								</div>
 							</div>
 						</div>
 					</div>
@@ -226,7 +231,7 @@
 				<div class="layui-col-md12">
 					<div class="force-https-row">
 						<span style="color:#333;">强制 HTTPS</span>
-						<input type="checkbox" name="forceHttps" lay-skin="switch" lay-text="开启|关闭" lay-filter="filter-force-https" />
+						<input type="checkbox" name="forceHttps" lay-skin="switch" title="ON|OFF" lay-filter="filter-force-https" />
 					</div>
 				</div>
 			</div>
@@ -925,7 +930,46 @@
 					}
 				});
 
-				table.render({
+				// 列表内联开关：状态取站点实际生效值（未单独配置时来自全局）
+				// 全局 WAF 关闭时禁用，避免改了配置却不生效
+				function siteStateSwitch(d, field, filter) {
+					return '<input type="checkbox" lay-skin="switch" lay-text="ON|OFF"'
+						+ ' lay-filter="' + filter + '"'
+						+ ' data-id="' + d.id + '"' + (d[field] === 'on' ? ' checked' : '')
+						+ (d.globalWafOff ? ' disabled' : '') + '>';
+				}
+
+				// 证书剩余天数：口径与证书管理页一致（过期/即将到期/有效）
+				var certMap = {};
+				var certLoaded = false;
+
+				function siteCertCell(d) {
+					if (!d.certId) {
+						return '<span class="layui-word-aux">-</span>';
+					}
+
+					var cert = certMap[d.certId];
+					if (!cert) {
+						return certLoaded
+							? '<span class="layui-badge layui-bg-gray">证书已删除</span>'
+							: '<span class="layui-word-aux">-</span>';
+					}
+
+					var tip = '有效期至 ' + (cert.expirationDate || '');
+					var days = Math.abs(cert.daysLeft || 0);
+					if (cert.status === 'expired') {
+						return '<span style="color:#ff5722;" title="' + tip + '">已过期 ' + days + ' 天</span>';
+					}
+					if (cert.status === 'expiring') {
+						return '<span style="color:#ffb800;font-weight:600;" title="' + tip + '">剩余 ' + days + ' 天</span>';
+					}
+					if (cert.status === 'valid') {
+						return '<span title="' + tip + '">剩余 ' + days + ' 天</span>';
+					}
+					return '<span class="layui-badge layui-bg-gray" title="' + tip + '">不可用</span>';
+				}
+
+				var siteTableOptions = {
 					elem: '#id-table-rules',
 					url: '/sites/list',
 					cols: [[ //标题栏
@@ -941,24 +985,174 @@
 							});
 							return portsStr.slice(0, -1);
 						}},
+						{field: 'certId', title: 'SSL证书', width: 132, align: 'center', templet: function(d) {
+							return siteCertCell(d);
+						}},
 						{field: 'forceHttps', title: '强制 HTTPS', width: 110, templet: function(d) {
 							return (d.forceHttps === 'on' || d.forceHttps === true) ? '已开启' : '关闭';
 						}},
-						{field: 'mode', title: '运行模式', width: 110, templet: function(d) {
-							if (d.mode == 'protection') {
-								return '<div>防御</div>';
-							} else if (d.mode == 'monitor') {
-								return '<div>监控</div>';
-							}
+						{field: 'mode', title: '防护模式', width: 102, align: 'center', templet: function(d) {
+							var mode = d.mode === 'monitor' ? 'monitor' : 'protection';
+							// 关闭等价于站点 WAF 开关为 off，优先级高于工作模式
+							var current = d.wafState === 'off' ? 'off' : mode;
+							return '<select lay-filter="filter-site-mode" lay-append-to="body"'
+								+ ' data-id="' + d.id + '" data-current="' + current + '"'
+								+ (d.globalWafOff ? ' disabled' : '') + '>'
+								+ '<option value="off"' + (current === 'off' ? ' selected' : '') + '>关闭</option>'
+								+ '<option value="protection"' + (current === 'protection' ? ' selected' : '') + '>防御</option>'
+								+ '<option value="monitor"' + (current === 'monitor' ? ' selected' : '') + '>监控</option>'
+								+ '</select>';
+						}},
+						{field: 'botState', title: 'Bot防护', width: 88, align: 'center', templet: function(d) {
+							return siteStateSwitch(d, 'botState', 'filter-site-bot');
+						}},
+						{field: 'ccState', title: 'CC防护', width: 88, align: 'center', templet: function(d) {
+							return siteStateSwitch(d, 'ccState', 'filter-site-cc');
+						}},
+						{field: 'aclState', title: 'ACL防护', width: 88, align: 'center', templet: function(d) {
+							return siteStateSwitch(d, 'aclState', 'filter-site-acl');
 						}},
 						{field: 'description', title: '备注', minWidth: 200},
 						{fixed: 'right', title:'操作', width: 150, minWidth: 150, toolbar: '#rule_bar'}
 					]],
 					toolbar: '#user_toolbar',
-					css:'.layui-form{margin-top:0px;}',
+					css: [
+						'.layui-form{margin-top:0px;}',
+						// 列表内开关/下拉统一为紧凑尺寸
+						'.layui-table-cell .layui-form-switch{width:54px;height:22px;line-height:20px;padding:0 4px;font-size:12px;margin-top:0;}',
+						'.layui-table-cell .layui-form-switch>i{top:3px;left:3px;width:14px;height:14px;}',
+						'.layui-table-cell .layui-form-switch>div{margin-left:19px;}',
+						'.layui-table-cell .layui-form-onswitch>i{left:100%;margin-left:-17px;}',
+						'.layui-table-cell .layui-form-onswitch>div{margin-left:0;margin-right:19px;}',
+						'.layui-table-cell .layui-form-select .layui-input{height:26px;line-height:24px;padding:0 20px 0 8px;font-size:12px;}'
+					].join(''),
 					page: true, // 是否显示分页
 					limits: [5, 10, 15, 20, 25, 30],
 					limit: 10, // 每页默认显示的数量
+					done: function(res) {
+						var off = res && res.data && res.data.length && res.data[0].globalWafOff;
+						$('#globalWafTip').toggle(!!off);
+						form.render(null, 'filter-site-inline');
+					}
+				};
+
+				// 证书先取，首屏即可显示剩余天数；取不到时列显示“-”
+				$.get('/common/certificate/listcerts', {}, function(res) {
+					if (res && res.code == 200 && res.data) {
+						certLoaded = true;
+						$.each(res.data, function(key, cert) {
+							certMap[cert.id] = cert;
+						});
+					}
+				}, 'json').always(function() {
+					table.render(siteTableOptions);
+				});
+
+				// 列表内联修改防护模式；失败时恢复原选项
+				function resetSiteMode($elem, prev) {
+					$elem.val(prev);
+					form.render('select', 'filter-site-inline');
+				}
+
+				function saveSiteMode($elem, id, prev, mode) {
+					// 关闭 = 关闭站点 WAF 开关；防御/监控 = 打开开关并切换工作模式
+					var param = mode === 'off'
+						? {siteId: id, state: 'off'}
+						: {siteId: id, state: 'on', mode: mode};
+
+					$elem.data('saving', true);
+					$.post('/defense/config/update', param, function(res) {
+						$elem.data('saving', false);
+
+						if (res && res.code == 200) {
+							$elem.attr('data-current', mode);
+							showSuccess(mode === 'off' ? '该站点防护已关闭' : '防护模式已更新');
+							table.reloadData('id-table-rules');
+							return;
+						}
+
+						resetSiteMode($elem, prev);
+						popup.failure((res && res.msg) || '保存失败');
+					}, 'json').fail(function() {
+						$elem.data('saving', false);
+						resetSiteMode($elem, prev);
+						popup.failure('请求失败，请重试');
+					});
+				}
+
+				form.on('select(filter-site-mode)', function(data) {
+					var $elem = $(data.elem);
+					var id = $elem.data('id');
+					var prev = $elem.attr('data-current') || 'protection';
+					var mode = data.value;
+
+					if (mode === prev || $elem.data('saving')) {
+						return;
+					}
+
+					if (mode !== 'off') {
+						saveSiteMode($elem, id, prev, mode);
+						return;
+					}
+
+					var confirmed = false;
+					layer.confirm('关闭后网站将失去防护，确定关闭吗？', {
+						icon: 3,
+						title: '提示',
+						// 关闭按钮、取消、Esc 都走这里，避免选项停留在“关闭”
+						end: function() {
+							if (!confirmed) {
+								resetSiteMode($elem, prev);
+							}
+						}
+					}, function(index) {
+						confirmed = true;
+						layer.close(index);
+						saveSiteMode($elem, id, prev, mode);
+					});
+				});
+
+				// 列表内联切换 Bot / CC / ACL 模块；失败时恢复开关状态
+				function updateSiteModuleState(data, url) {
+					var $elem = $(data.elem);
+					var id = $elem.data('id');
+					var state = data.elem.checked ? 'on' : 'off';
+
+					if ($elem.data('saving')) {
+						return;
+					}
+
+					$elem.data('saving', true);
+					$.post(url, {siteId: id, state: state}, function(res) {
+						$elem.data('saving', false);
+
+						if (res && res.code == 200) {
+							showSuccess('已更新');
+							table.reloadData('id-table-rules');
+							return;
+						}
+
+						data.elem.checked = !data.elem.checked;
+						form.render('checkbox', 'filter-site-inline');
+						popup.failure((res && res.msg) || '保存失败');
+					}, 'json').fail(function() {
+						$elem.data('saving', false);
+						data.elem.checked = !data.elem.checked;
+						form.render('checkbox', 'filter-site-inline');
+						popup.failure('请求失败，请重试');
+					});
+				}
+
+				form.on('switch(filter-site-bot)', function(data) {
+					updateSiteModuleState(data, '/bot/config/state/update');
+				});
+
+				form.on('switch(filter-site-cc)', function(data) {
+					updateSiteModuleState(data, '/cc/config/state/update');
+				});
+
+				form.on('switch(filter-site-acl)', function(data) {
+					updateSiteModuleState(data, '/acl/config/state/update');
 				});
 
 				function openLayer(title, certId) {

@@ -279,25 +279,38 @@
 					});
 				}
 
-				// waf状态
+				// waf状态：关闭前二次确认，取消时恢复开关
 				form.on('switch(filter-waf-state)', function(data) {
-					var id = this.value;
-					var name = this.name;
-					var state = this.checked ? 'on' : 'off';
-					var param = {state : state}
+					var $elem = $(data.elem);
 
-					updateConfig(param);
+					if (this.checked) {
+						updateConfig({state: 'on'});
+						return;
+					}
+
+					var confirmed = false;
+					layer.confirm('关闭后网站将失去防护，确定关闭吗？', {
+						icon: 3,
+						title: '提示',
+						// 关闭按钮、取消、Esc 都走这里，避免开关停在 OFF
+						end: function() {
+							if (!confirmed) {
+								$elem.prop('checked', true);
+								form.render('checkbox', 'filter-form-config');
+							}
+						}
+					}, function(index) {
+						confirmed = true;
+						layer.close(index);
+						updateConfig({state: 'off'});
+					});
 				});
 
 				// 工作模式
 				form.on('select(filter-waf-mode)', function(data) {
-					var id = this.value;
-					var name = this.name;
-					var state = this.checked ? 'on' : 'off';
 					$('#id-waf-mode-desc').text($("#id-waf-mode option:selected").attr('description'));
 
-					var param = {mode : data.value}
-					updateConfig(param);
+					updateConfig({mode: data.value});
 				});
 
 				// 状态

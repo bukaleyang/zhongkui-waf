@@ -12,6 +12,7 @@ local cjson_encode = cjson.encode
 local cjson_decode = cjson.decode
 local read_file_to_string = file.read_file_to_string
 local write_string_to_file_atomic = file.write_string_to_file_atomic
+local get_site_config_file = config.get_site_config_file
 local format = string.format
 local match = string.match
 local gsub = string.gsub
@@ -231,6 +232,42 @@ local function rollback_sites(old_json, reload_failed)
     end
 end
 
+-- 站点列表补充实际生效的防护模式与模块开关，未单独配置的站点沿用全局值
+local function attach_site_states(data)
+    if type(data) ~= 'table' then
+        return
+    end
+
+    -- 全局 WAF 关闭时站点实际也是关闭的（与 config.lua 的加载逻辑一致）
+    local _, global_json = get_site_config_file('0')
+    local global_ok, global_cfg = pcall(cjson_decode, global_json or '')
+    local global_waf_off = global_ok and type(global_cfg) == 'table'
+        and type(global_cfg.waf) == 'table' and global_cfg.waf.state == 'off'
+
+				for i = 1, #data do
+					local site = data[i]
+					if type(site) == 'table' then
+						site.globalWafOff = global_waf_off
+						local _, content = get_site_config_file(tostring(site.id))
+            local ok, cfg = pcall(cjson_decode, content or '')
+            if ok and type(cfg) == 'table' then
+                local waf = type(cfg.waf) == 'table' and cfg.waf or {}
+                site.mode = waf.mode or 'protection'
+                site.wafState = (global_waf_off or waf.state == 'off') and 'off' or 'on'
+                site.botState = (type(cfg.bot) == 'table' and cfg.bot.state) or 'off'
+                site.ccState = (type(cfg.cc) == 'table' and cfg.cc.state) or 'off'
+                site.aclState = (type(cfg.acl) == 'table' and cfg.acl.state) or 'off'
+            else
+                site.mode = 'protection'
+                site.wafState = global_waf_off and 'off' or 'on'
+                site.botState = 'off'
+                site.ccState = 'off'
+                site.aclState = 'off'
+            end
+        end
+    end
+end
+
 function _M.do_request()
     local response = {code = 200, data = {}, msg = ""}
     local uri = ngx.var.uri
@@ -283,6 +320,9 @@ function _M.do_request()
     if uri == "/sites/list" then
         -- 查询站点列表
         response = rule_utils.list_rules(WEBSITES_PATH)
+        if response.code == 0 then
+            attach_site_states(response.data)
+        end
     elseif uri == "/sites/save" then
         -- 修改或新增站点
         old_sites_json = read_file_to_string(WEBSITES_PATH)
@@ -300,7 +340,6 @@ function _M.do_request()
                 response.code = 400
                 response.msg = invalid
             else
-                newRule.mode = 'protection'
                 response = rule_utils.save_or_update_rule(WEBSITES_PATH, newRule)
 
                 if response.code == 200 then

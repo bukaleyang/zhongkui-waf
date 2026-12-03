@@ -80,12 +80,26 @@ function _M.do_request()
 
         if args then
             local site_id = tostring(args['siteId'])
+            local state = args.state
+
+            -- 全局 WAF 关闭时站点开启不会生效，直接拒绝（siteId=0 是全局开关本身）
+            if site_id ~= '0' and state == 'on' then
+                local _, global_content = get_site_config_file('0')
+                local ok, global_table = pcall(cjson_decode, global_content or '')
+                if ok and type(global_table) == 'table' and type(global_table.waf) == 'table'
+                    and global_table.waf.state == 'off' then
+                    response.code = 500
+                    response.msg = '全局 WAF 已关闭，请先在「网站防护 - 全局设置」中开启 WAF'
+                    ngx.say(cjson_encode(response))
+                    return
+                end
+            end
+
             local _, content = get_site_config_file(site_id)
 
             local config_table = cjson_decode(content)
             local waf = config_table.waf
 
-            local state = args.state
             if state then
                 waf.state = state
             end
