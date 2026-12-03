@@ -19,6 +19,11 @@ local get_system_config = config.get_system_config
 
 local _M = {}
 
+local function is_protection_mode()
+    local waf = get_site_config("waf")
+    return waf and waf.mode == "protection"
+end
+
 local dict_hits = ngx.shared.dict_config_rules_hits
 local RULES_HIT_PREFIX = "waf_rules_hits:"
 local RULES_HIT_EXPTIME = 60
@@ -55,6 +60,11 @@ end
 
 -- block ip
 function _M.block_ip(ip, rule_table)
+    -- 监控模式只记录，不写入黑名单
+    if not is_protection_mode() then
+        return
+    end
+
     if upper(rule_table.autoIpBlock) == "ON" and ip then
         local ok, err = nil, nil
 
@@ -151,6 +161,12 @@ function _M.do_action(module_name, rule_table, data, attackType, status)
     elseif action == "REDIRECT" then
         redirect()
     elseif action == "CAPTCHA" then
+        -- 监控模式只记录，不执行人机验证
+        if not is_protection_mode() then
+            ngx.ctx.action = "ALLOW"
+            return
+        end
+
         ngx.ctx.is_attack = false
         captcha.trigger_captcha()
     else

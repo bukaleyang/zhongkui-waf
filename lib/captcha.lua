@@ -35,8 +35,13 @@ local SECRET = get_system_config("secret")
 
 local _M = {}
 
+local function is_protection_mode()
+    local waf = get_site_config("waf")
+    return waf and waf.mode == "protection"
+end
+
 -- 版本标记：用于线上确认部署的 captcha.lua 版本，配合 HTML 版本注释与失败日志 ver 字段
-local CAPTCHA_VERSION = "captcha.lua@1.11"
+local CAPTCHA_VERSION = "captcha.lua@1.12"
 
 -- 启动自检：核心共享字典缺失会直接导致 500 或验证全部失败，且静默难排查
 -- 字典由 nginx.conf http{} 中的 lua_shared_dict 声明（见 README.md）
@@ -168,6 +173,11 @@ end
 
 -- block ip
 local function block_ip(ip, rule_table)
+    -- 监控模式只记录，不写入黑名单
+    if not is_protection_mode() then
+        return
+    end
+
     if upper(rule_table.autoIpBlock) == "ON" and ip then
         local ok, err = nil, nil
 
@@ -1247,6 +1257,11 @@ local function do_captcha(module_name, rule_table)
 end
 
 function _M.trigger_captcha()
+    -- 监控模式只记录攻击日志，不下发人机验证
+    if not is_protection_mode() then
+        return
+    end
+
     if is_site_option_on("bot") == false then
         return
     end
@@ -1280,6 +1295,11 @@ function _M.trigger_captcha()
 end
 
 function _M.check_captcha()
+    -- 监控模式只记录攻击日志，不继续已存在的验证会话，也不返回 429
+    if not is_protection_mode() then
+        return
+    end
+
     if is_site_option_on("bot") == false then
         return
     end
