@@ -28,6 +28,11 @@
 									</select>
 								</div>
 							</div>
+							<div class="layui-col-md12" id="globalWafTip" style="display:none;">
+								<blockquote class="layui-elem-quote" style="color:#e6a23c;line-height:24px;margin:10px 0 0;">
+									全局 WAF 已关闭，当前站点的防护设置不生效，开关暂不可修改，请先在「全局设置」中开启 WAF。
+								</blockquote>
+							</div>
 						</div>
 					</div>
 				</div>
@@ -192,7 +197,7 @@
 			<button class="pear-btn pear-btn-danger pear-btn-xs" lay-event="remove"><i class="layui-icon layui-icon-delete"></i></button>
 		</script>
 		<script type="text/html" id="id-template-rule-state">
-			<input type="checkbox" name="state" value="{{= d.id }}" rule-id="{{= d.id }}" lay-skin="switch" lay-filter="filter-rule-state" title="ON|OFF" {{= String(d.state || "").toLowerCase() == "on" ? "checked" : "" }} />
+			<input type="checkbox" name="state" value="{{= d.id }}" rule-id="{{= d.id }}" lay-skin="switch" lay-filter="filter-rule-state" title="ON|OFF" {{= String(d.state || "").toLowerCase() == "on" ? "checked" : "" }} {{= window.siteRuleLocked ? "disabled" : "" }} />
 		</script>
 
 		<script src="../../component/layui/layui.js"></script>
@@ -202,6 +207,7 @@
 		<script src="../../js/severityLevel.js"></script>
 		<script>
 			var config = {};
+			window.siteRuleLocked = false;
 
 			layui.use(['form','table','util','tag','popup'], function() {
 				var $ = layui.jquery;
@@ -243,16 +249,27 @@
 					cols: defaultCols
 				}));
 
+				// 全局 WAF 关闭时禁用站点级开关，避免改了配置却不生效
+				function applySiteLock(globalWafOff) {
+					var locked = !!globalWafOff && $('#site').val() !== '0';
+					$('#globalWafTip').toggle(locked);
+					$('#id-waf-state, #id-waf-mode, .js-module-state, #id-file-content-state, #id-module-sqli-state, #id-module-xss-state')
+						.prop('disabled', locked);
+					window.siteRuleLocked = locked;
+					form.render();
+				}
+
 				// 切换域名
 				form.on('select(filter-site)', function(data) {
 					getSiteConfig();
-					reloadTableData();
 				});
 
 				function updateConfig(param) {
 					param.siteId = $('#site').val();
 					$.post('/defense/config/update', param, function(data) {
 						if (data && data.code == 200) {
+							// 全局开关刚变更时刷新锁定状态，避免控件停留在旧状态
+							getSiteConfig();
 							return true;
 						} else {
 							popup.failure(data.msg);
@@ -539,28 +556,28 @@
 							if (config[moduleId]) {
 								$('.js-module-state').prop('checked', config[moduleId].state == 'on' ? true : false);
 							}
-							$('.js-file-content-state').prop('checked', config['fileContentCheck'].state == 'on' ? true : false);
-							$('#id-module-sqli-state').prop('checked', config['sqli'].state == 'on' ? true : false);
-							$('#id-module-xss-state').prop('checked', config['xss'].state == 'on' ? true : false);
+						$('.js-file-content-state').prop('checked', config['fileContentCheck'].state == 'on' ? true : false);
+						$('#id-module-sqli-state').prop('checked', config['sqli'].state == 'on' ? true : false);
+						$('#id-module-xss-state').prop('checked', config['xss'].state == 'on' ? true : false);
 
-							form.render();
-						}
-					}, "json");
-				}
+						applySiteLock(res.globalWafOff);
+						reloadTableData();
+					}
+				}, "json");
+			}
 
-				$(function() {
-					$.get('/sites/list', {}, function(data) {
-						if (data && data.data) {
-							$.each(data.data, function(key, site) {
-								var serverName = site.serverNames.join(',');
-								$('#site').append('<option value="' + site.id + '">' + serverName + '</option>');
-							});
+			$(function() {
+				$.get('/sites/list', {}, function(data) {
+					if (data && data.data) {
+						$.each(data.data, function(key, site) {
+							var serverName = site.serverNames.join(',');
+							$('#site').append('<option value="' + site.id + '">' + serverName + '</option>');
+						});
 
-							form.render(null, 'filter-form-sites');
-							getSiteConfig();
-							reloadTableData();
-						}
-					}, "json");
+						form.render(null, 'filter-form-sites');
+						getSiteConfig();
+					}
+				}, "json");
 
 					initAttackTypeSelect('id-attackType', function() {
 						form.render($('#id-attackType'));

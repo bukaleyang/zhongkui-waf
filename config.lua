@@ -111,6 +111,14 @@ function _M.get_sites()
     return _M.sites
 end
 
+-- 全局 WAF 是否关闭：关闭时站点级配置不生效
+function _M.is_global_waf_off()
+    local _, content = _M.get_site_config_file('0')
+    local ok, cfg = pcall(cjson_decode, content or '')
+    return ok and type(cfg) == 'table' and type(cfg.waf) == 'table'
+        and cfg.waf.state == 'off'
+end
+
 function _M.get_site_config_file(site_id)
     local config_file = ''
 

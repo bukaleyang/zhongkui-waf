@@ -19,6 +19,11 @@
 									</select>
 								</div>
 							</div>
+							<div class="layui-col-md12" id="globalWafTip" style="display:none;">
+								<blockquote class="layui-elem-quote" style="color:#e6a23c;line-height:24px;margin:10px 0 0;">
+									全局 WAF 已关闭，当前站点的 IP 黑白名单设置不生效，开关暂不可修改，请先在「全局设置」中开启 WAF。
+								</blockquote>
+							</div>
 						</div>
 					</div>
 				</div>
@@ -110,6 +115,16 @@
 				var currentTabId;
 				var disallowArray;
 
+				// 全局 WAF 关闭时禁用站点级开关，避免改了配置却不生效
+				function applySiteLock(globalWafOff) {
+					var locked = !!globalWafOff && $('#site').val() !== '0';
+					$('#globalWafTip').toggle(locked);
+					$('#id-whiteip-state, #id-blackip-state, #chooseAll, :checkbox[name="geoip_disallow_country"]')
+						.prop('disabled', locked);
+					form.render(null, 'filter-ip');
+					form.render('checkbox', 'filter-form-geoip');
+				}
+
 				// 切换域名
 				form.on('select(filter-site)', function(data) {
 					if (data.value == 0) {
@@ -138,6 +153,7 @@
 
 							form.render('checkbox', 'filter-form-geoip');
 							form.render(null, 'filter-ip');
+							applySiteLock(res.globalWafOff);
 						}
 					}, "json");
 				}

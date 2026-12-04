@@ -19,6 +19,7 @@ local write_string_to_file = file.write_string_to_file
 local get_site_config = config.get_site_config
 local get_site_config_file = config.get_site_config_file
 local update_site_config_file = config.update_site_config_file
+local is_global_waf_off = config.is_global_waf_off
 
 local cjson_decode = cjson.decode
 local cjson_encode = cjson.encode
@@ -76,6 +77,7 @@ function _M.do_request()
             end
 
             response.data = cjson_encode(data)
+            response.globalWafOff = is_global_waf_off()
         else
             response.code = 500
             response.msg = err
@@ -88,6 +90,14 @@ function _M.do_request()
          if args then
             local site_id = tostring(args['siteId'])
             local state = args.state
+
+            if site_id ~= '0' and is_global_waf_off() then
+                response.code = 500
+                response.msg = '全局 WAF 已关闭，请先在「全局设置」中开启 WAF'
+                ngx.say(cjson_encode(response))
+                return
+            end
+
             local _, content = get_site_config_file(site_id)
 
             if state and content then

@@ -16,14 +16,19 @@
 				<div class="layui-col-md12">
 					<div class="layui-card">
 						<div class="layui-card-body layui-row">
-							<div class="layui-col-md6">
-								<div class="layui-input-inline">
-									<select name="site" id="site" lay-filter="filter-site">
-										<option value="0">全局设置</option>
-									</select>
+								<div class="layui-col-md6">
+									<div class="layui-input-inline">
+										<select name="site" id="site" lay-filter="filter-site">
+											<option value="0">全局设置</option>
+										</select>
+									</div>
+								</div>
+								<div class="layui-col-md12" id="globalWafTip" style="display:none;">
+									<blockquote class="layui-elem-quote" style="color:#e6a23c;line-height:24px;margin:10px 0 0;">
+										全局 WAF 已关闭，当前站点的 Bot 防护设置不生效，开关暂不可修改，请先在「全局设置」中开启 WAF。
+									</blockquote>
 								</div>
 							</div>
-						</div>
 					</div>
 				</div>
 			</div>
@@ -225,7 +230,7 @@
 			<button class="pear-btn pear-btn-primary pear-btn-xs" lay-event="edit"><i class="layui-icon layui-icon-edit"></i></button>
 		</script>
 		<script type="text/html" id="id-template-rule-state">
-			<input type="checkbox" name="state" value="{{= d.id }}" lay-skin="switch" lay-filter="filter-rule-state" title="ON|OFF" {{= d.state == "on" ? "checked" : "" }} />
+			<input type="checkbox" name="state" value="{{= d.id }}" lay-skin="switch" lay-filter="filter-rule-state" title="ON|OFF" {{= d.state == "on" ? "checked" : "" }} {{= window.siteRuleLocked ? "disabled" : "" }} />
 		</script>
 
 		<script src="../../component/layui/layui.js"></script>
@@ -233,6 +238,7 @@
 		<script src="../../js/action.js"></script>
 
 		<script>
+			window.siteRuleLocked = false;
 			layui.use(['form','table','util','jquery','popup'], function() {
 				var table = layui.table;
 				var form = layui.form;
@@ -241,10 +247,23 @@
 				var layer = layui.layer;
 				var $ = layui.$;
 
+				// 全局 WAF 关闭时禁用站点级开关，避免改了配置却不生效
+				function applySiteLock(globalWafOff) {
+					var locked = !!globalWafOff && $('#site').val() !== '0';
+					$('#globalWafTip').toggle(locked);
+					if (locked) {
+						$('#id-bot-state, #id-captcha-state, #id-trap-state')
+							.add('#id-captcha-ipBlockExpireInSeconds, #id-captcha-maxFailTimes, #id-captcha-expireInSeconds, #id-captcha-autoIpBlock-state, #id-captcha-type')
+							.add('#id-trap-autoIpBlock-state, #id-trap-uri, #id-trap-ipBlockExpireInSeconds, #id-trap-action')
+							.prop('disabled', true);
+					}
+					window.siteRuleLocked = locked;
+					form.render(null, 'filter-form-bot');
+				}
+
 				// 切换域名
 				form.on('select(filter-site)', function(data) {
 					getSiteConfig();
-					reloadTableData();
 				});
 
 				function disableItems(id, disabled, all) {
@@ -292,7 +311,8 @@
 
 							disableItems('id-trap-state',  trap.state != 'on', true);
 
-							form.render(null, 'filter-form-bot');
+							applySiteLock(res.globalWafOff);
+							reloadTableData();
 						}
 					}, "json");
 				}
@@ -305,11 +325,10 @@
 								$('#site').append('<option value="' + site.id + '">' + serverName + '</option>');
 							});
 
-							form.render(null, 'filter-form-sites');
-							getSiteConfig();
-							reloadTableData();
-						}
-					}, "json");
+						form.render(null, 'filter-form-sites');
+						getSiteConfig();
+					}
+				}, "json");
 
 					// 阻止回车触发表单提交
 					$('input').on('keydown', function (e) {

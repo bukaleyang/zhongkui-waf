@@ -10,6 +10,7 @@ local http_method = require "http_method"
 local get_site_config_file = config.get_site_config_file
 local get_site_module_rule_file = config.get_site_module_rule_file
 local update_site_config_file = config.update_site_config_file
+local is_global_waf_off = config.is_global_waf_off
 local update_site_module_rule_file = config.update_site_module_rule_file
 
 local tonumber = tonumber
@@ -69,6 +70,7 @@ function _M.do_request()
             local site_id = tostring(args['siteId'])
             local _, content = get_site_config_file(site_id)
             response.data = content
+            response.globalWafOff = is_global_waf_off()
         else
             response.code = 500
             response.msg = err
@@ -82,17 +84,12 @@ function _M.do_request()
             local site_id = tostring(args['siteId'])
             local state = args.state
 
-            -- 全局 WAF 关闭时站点开启不会生效，直接拒绝（siteId=0 是全局开关本身）
-            if site_id ~= '0' and state == 'on' then
-                local _, global_content = get_site_config_file('0')
-                local ok, global_table = pcall(cjson_decode, global_content or '')
-                if ok and type(global_table) == 'table' and type(global_table.waf) == 'table'
-                    and global_table.waf.state == 'off' then
-                    response.code = 500
-                    response.msg = '全局 WAF 已关闭，请先在「网站防护 - 全局设置」中开启 WAF'
-                    ngx.say(cjson_encode(response))
-                    return
-                end
+            -- 全局 WAF 关闭时站点配置不生效，直接拒绝（siteId=0 是全局开关本身）
+            if site_id ~= '0' and is_global_waf_off() then
+                response.code = 500
+                response.msg = '全局 WAF 已关闭，请先在「网站防护 - 全局设置」中开启 WAF'
+                ngx.say(cjson_encode(response))
+                return
             end
 
             local _, content = get_site_config_file(site_id)
@@ -138,6 +135,13 @@ function _M.do_request()
             local module_id = tostring(args['moduleId'])
             local rule_id = tonumber(args['ruleId'])
             local state = tostring(args['state'])
+
+            if site_id ~= '0' and is_global_waf_off() then
+                response.code = 500
+                response.msg = '全局 WAF 已关闭，请先在「网站防护 - 全局设置」中开启 WAF'
+                ngx.say(cjson_encode(response))
+                return
+            end
 
             -- 没有规则id，则是模块开关
             if module_id == 'httpMethod' and not can_change_http_method(site_id, rule_id, state) then
