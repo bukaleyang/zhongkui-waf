@@ -97,6 +97,10 @@
 				var lastWhere = null;
 				var currentPage = 1;
 
+				// 服务器当前时间（列表接口返回），end_time 与它同为服务器本地时间字符串，
+				// 直接按字典序比较判断封禁是否结束，不经过浏览器时区转换
+				var serverNow = null;
+
 				// 自定义区间不随时间推进，不支持自动刷新
 				function setAutoRefreshEnabled(enabled) {
 					var $sel = $('#ipblock-auto-refresh');
@@ -131,6 +135,9 @@
 					where: lastWhere,
 					// 后端无数据时 data 是 {} 而非 []，统一成数组才能渲染空态行
 					parseData: function(res) {
+						if (res.now) {
+							serverNow = res.now;
+						}
 						res.data = res.data && res.data.length ? res.data : [];
 						res.count = res.count || 0;
 						return res;
@@ -166,7 +173,7 @@
 						{field: 'unblock_time', title: '状态', templet: function(d) {
 							if (d.unblock_time != null) {
 								return '<div>已解封</div>';
-							} else if (d.end_time != null && new Date() > new Date(d.end_time)) {
+							} else if (d.end_time != null && serverNow && d.end_time <= serverNow) {
 								return '<div>已结束</div>';
 							} else {
 								return '<div>封禁中</div>';
@@ -218,7 +225,13 @@
 					var data = obj.data; // 获得当前行数据
 
 					if(obj.event === 'unblock') {
-						if (data.unblock_time != null || (data.end_time != null && new Date(data.end_time) < new Date())) {
+						if (data.unblock_time != null) {
+							popup.failure('该记录已解封');
+							return;
+						}
+
+						if (data.end_time != null && serverNow && data.end_time <= serverNow) {
+							popup.failure('该记录封禁已结束，无需解封');
 							return;
 						}
 
@@ -240,17 +253,30 @@
 							end: resumeAuto
 						}, 
 						function(index) {
-							$.post('/ipblocking/unblock',  {id: data.id}, function(res) {
+							$.ajax({
+								url: '/ipblocking/unblock',
+								type: 'POST',
+								data: {id: data.id},
+								dataType: 'json'
+							}).done(function(res) {
+								// 关闭确认框会触发 end -> resumeAuto
+								layer.close(index);
+
 								if (res && res.code == 200) {
+									popup.success('解封成功');
 									table.reloadData('id-table-logs');
-									layer.close(index);
-									return true;
 								} else {
-									popup.failure(res.msg);
-									resumeAuto();
-									return false;
+									popup.failure((res && res.msg) || '解封失败');
 								}
-							}, "json").fail(resumeAuto);
+							}).fail(function(xhr) {
+								layer.close(index);
+
+								// 401 由 pear.js 的全局 ajaxSetup 统一跳转登录页
+								if (xhr.status !== 401) {
+									var res = xhr.responseJSON;
+									popup.failure((res && res.msg) || ('解封失败（HTTP ' + (xhr.status || 0) + '）'));
+								}
+							});
 						});
 					}
 				});
