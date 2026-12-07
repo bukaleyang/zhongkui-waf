@@ -5,6 +5,15 @@
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
 		<title>IP黑白名单</title>
 		<link href="../../component/pear/css/pear.css" rel="stylesheet">
+		<style>
+			/* 弹窗内容区改为纵向弹性布局：文本域自适应高度，按钮固定在底部留白处 */
+			#id-form-iplist.layui-layer-wrap {
+				display: flex;
+				flex-direction: column;
+				height: 100%;
+				box-sizing: border-box;
+			}
+		</style>
 	</head>
 	<body class="pear-container">
 		<form class="layui-form" lay-filter="filter-form-sites">
@@ -72,23 +81,13 @@
 
 		<form class="layui-form" style="background-color:#fff;padding: 10px 15px;display: none;" lay-filter="filter-form-iplist" id="id-form-iplist">
 			<input type="hidden" name="id" />
-			<div class="layui-row layui-col-space10">
-				<div class="layui-col-md12">名单列表</div>
+			<div style="margin-bottom: 10px;">名单列表</div>
+			<div class="layui-form-text" style="display: flex; flex: 1 1 auto; min-height: 0;">
+				<textarea name="content" placeholder="每行一个 IP/CIDR，支持 # 注释：&#10;# 办公网段&#10;10.0.0.0/24&#10;192.168.1.10 # 封禁：异常扫描" style="flex: 1 1 auto; height: auto; min-height: 120px; resize: none; box-sizing: border-box;" class="layui-textarea"></textarea>
 			</div>
-			<div class="layui-row layui-col-space10">
-				<div class="layui-col-md12">
-					<div class="layui-form-text">
-						<textarea name="content" placeholder="每行一个 IP/CIDR，支持 # 注释：&#10;# 办公网段&#10;10.0.0.0/24&#10;192.168.1.10 # 封禁：异常扫描" style="height: 210px;" class="layui-textarea"></textarea>
-					</div>
-				</div>
-			</div>
-			<div class="layui-row layui-col-space10">
-				<div class="layui-col-md12">
-					<div style="float: right;">
-						<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="filter-iplist-save">保存</button>
-						<button type="button" class="pear-btn" lay-on="cancel">取消</button>
-					</div>
-				</div>
+			<div style="margin-top: 12px; text-align: right;">
+				<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="filter-iplist-save">保存</button>
+				<button type="button" class="pear-btn" lay-on="cancel">取消</button>
 			</div>
 		</form>
 
@@ -301,7 +300,7 @@
 									title: '编辑IP' + (data.id == 1 ? '白名单' : '黑名单'),
 									shade: 0.6,
 									shadeClose: true,
-									area: ['430px', '360px'],
+									area: ['430px', '420px'],
 									content: $('#id-form-iplist'),
 									end: function() {
 										$("#id-form-iplist").trigger("reset");
