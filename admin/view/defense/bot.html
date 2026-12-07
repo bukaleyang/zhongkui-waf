@@ -5,9 +5,14 @@
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
 		<title>Bot管理</title>
 		<link href="../../component/pear/css/pear.css" rel="stylesheet">
+		<link href="../../css/duration-preset.css" rel="stylesheet">
 		<style>
 			.layui-form-select .layui-input {padding-right: 15px; cursor: pointer;}
 			.layui-tab-content {padding-bottom: 0px;}
+			/* 时长行覆盖 layui-input-group 的 table 布局为 flex，间距与后缀位置可控 */
+			.expire-input-group {display: flex; align-items: center;}
+			.expire-input-group .layui-form-select,
+			.expire-input-group .layui-input {flex: 0 0 auto; width: 200px;}
 		</style>
 	</head>
 	<body class="pear-container" >
@@ -89,20 +94,22 @@
 														<div class="layui-input-suffix">验证失败后屏蔽IP</div>
 													</div>
 												</div>
-												<div class="layui-form-item">
-													<label class="layui-form-label">IP屏蔽时长</label>
-													<div class="layui-input-group">
-														<input type="text" id="id-captcha-ipBlockExpireInSeconds" name="ipBlockExpireInSeconds" lay-verify="required|number" autocomplete="off" class="layui-input" />
-														<div class="layui-input-suffix">秒</div>
-													</div>
+											<div class="layui-form-item">
+												<label class="layui-form-label">IP屏蔽时长</label>
+												<div class="layui-input-group expire-input-group">
+													<select id="id-captcha-ipBlockExpireSelect" lay-filter="filter-captcha-ipBlockExpire"></select>
+													<input type="text" id="id-captcha-ipBlockExpireInSeconds" name="ipBlockExpireInSeconds" placeholder="自定义时长（秒）" autocomplete="off" class="layui-input" style="display:none; margin-left:8px;" />
+													<div class="layui-input-suffix expire-seconds-suffix" data-custom-text="秒" style="display:none;">秒</div>
 												</div>
-												<div class="layui-form-item">
-													<label class="layui-form-label">验证通过后</label>
-													<div class="layui-input-group">
-														<input type="text" id="id-captcha-expireInSeconds" name="expireInSeconds" lay-verify="required|number" autocomplete="off" class="layui-input" />
-														<div class="layui-input-suffix">秒内有效</div>
-													</div>
+											</div>
+											<div class="layui-form-item">
+												<label class="layui-form-label">验证通过后</label>
+												<div class="layui-input-group expire-input-group">
+													<select id="id-captcha-expireSelect" lay-filter="filter-captcha-expire"></select>
+													<input type="text" id="id-captcha-expireInSeconds" name="expireInSeconds" placeholder="自定义时长（秒）" autocomplete="off" class="layui-input" style="display:none; margin-left:8px;" />
+													<div class="layui-input-suffix expire-seconds-suffix" data-custom-text="秒内有效" data-preset-text="内有效">内有效</div>
 												</div>
+											</div>
 												<div class="layui-input-block">
 													<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="filter-captcha-save">保存</button>
 													<button type="reset" class="pear-btn">重置</button>
@@ -143,13 +150,14 @@
 														<div class="layui-input-suffix">访问陷阱URI后屏蔽IP</div>
 													</div>
 												</div>
-												<div class="layui-form-item">
-													<label class="layui-form-label">IP屏蔽时长</label>
-													<div class="layui-input-group">
-														<input type="text" name="ipBlockExpireInSeconds" id="id-trap-ipBlockExpireInSeconds" lay-verify="required|number" autocomplete="off" class="layui-input" />
-														<div class="layui-input-suffix">秒，如果设置为0则永久禁止</div>
-													</div>
+											<div class="layui-form-item">
+												<label class="layui-form-label">IP屏蔽时长</label>
+												<div class="layui-input-group expire-input-group">
+													<select id="id-trap-ipBlockExpireSelect" lay-filter="filter-trap-ipBlockExpire"></select>
+													<input type="text" name="ipBlockExpireInSeconds" id="id-trap-ipBlockExpireInSeconds" placeholder="自定义时长（秒）" autocomplete="off" class="layui-input" style="display:none; margin-left:8px;" />
+													<div class="layui-input-suffix expire-seconds-suffix" data-custom-text="秒" style="display:none;">秒</div>
 												</div>
+											</div>
 												<div class="layui-input-block">
 													<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="filter-trap-save">保存</button>
 													<button type="reset" class="pear-btn">重置</button>
@@ -182,7 +190,7 @@
 			<div class="layui-row layui-col-space10">
 				<div class="layui-col-md6 layui-col-sm6">处置动作</div>
 				<div class="layui-col-md2 layui-col-sm2">自动屏蔽IP</div>
-				<div class="layui-col-md4 layui-col-sm4">IP屏蔽时长（秒，0 为永久）</div>
+				<div class="layui-col-md4 layui-col-sm4">IP屏蔽时长</div>
 			</div>
 			<div class="layui-row layui-col-space10">
 				<div class="layui-col-md6 layui-col-sm6">
@@ -191,8 +199,12 @@
 				<div class="layui-col-md2 layui-col-sm2">
 					<input type="checkbox" name="autoIpBlock" lay-skin="switch" lay-filter="rule_switch" title="ON|OFF" />
 				</div>
-				<div class="layui-col-md4 layui-col-sm4">
-					<input type="text" name="ipBlockExpireInSeconds" lay-verify="required|number" lay-filter="rule_input" autocomplete="off" class="layui-input" />
+				<div class="layui-col-md4 layui-col-sm4" id="id-ipBlockExpireBox">
+					<select id="id-ipBlockExpireSelect" lay-filter="filter-ipBlockExpire"></select>
+					<div class="expire-custom-wrap" style="display:none;">
+						<input type="text" id="id-ipBlockExpireInSeconds" name="ipBlockExpireInSeconds" placeholder="自定义时长（秒）" autocomplete="off" class="layui-input" />
+						<span class="expire-seconds-suffix">秒</span>
+					</div>
 				</div>
 			</div>
 			<div class="layui-row layui-col-space10">
@@ -236,6 +248,7 @@
 		<script src="../../component/layui/layui.js"></script>
 		<script src="../../component/pear/pear.js"></script>
 		<script src="../../js/action.js"></script>
+		<script src="../../js/duration-preset.js"></script>
 
 		<script>
 			window.siteRuleLocked = false;
@@ -252,10 +265,10 @@
 					var locked = !!globalWafOff && $('#site').val() !== '0';
 					$('#globalWafTip').toggle(locked);
 					if (locked) {
-						$('#id-bot-state, #id-captcha-state, #id-trap-state')
-							.add('#id-captcha-ipBlockExpireInSeconds, #id-captcha-maxFailTimes, #id-captcha-expireInSeconds, #id-captcha-autoIpBlock-state, #id-captcha-type')
-							.add('#id-trap-autoIpBlock-state, #id-trap-uri, #id-trap-ipBlockExpireInSeconds, #id-trap-action')
-							.prop('disabled', true);
+					$('#id-bot-state, #id-captcha-state, #id-trap-state')
+						.add('#id-captcha-ipBlockExpireSelect, #id-captcha-ipBlockExpireInSeconds, #id-captcha-maxFailTimes, #id-captcha-expireSelect, #id-captcha-expireInSeconds, #id-captcha-autoIpBlock-state, #id-captcha-type')
+						.add('#id-trap-ipBlockExpireSelect, #id-trap-autoIpBlock-state, #id-trap-uri, #id-trap-ipBlockExpireInSeconds, #id-trap-action')
+						.prop('disabled', true);
 					}
 					window.siteRuleLocked = locked;
 					form.render(null, 'filter-form-bot');
@@ -295,9 +308,9 @@
 							$('#id-bot-state').prop('checked', bot.state == 'on');
 
 							$('#id-captcha-state').prop('checked', captcha.state == 'on');
-							$('#id-captcha-ipBlockExpireInSeconds').val(captcha.ipBlockExpireInSeconds);
+							DurationPreset.set('id-captcha-ipBlockExpireSelect', captcha.ipBlockExpireInSeconds);
 							$('#id-captcha-maxFailTimes').val(captcha.maxFailTimes);
-							$('#id-captcha-expireInSeconds').val(captcha.expireInSeconds);
+							DurationPreset.set('id-captcha-expireSelect', captcha.expireInSeconds);
 							$('#id-captcha-autoIpBlock-state').prop('checked', captcha.autoIpBlock == 'on');
 							$('#id-captcha-type').val(captcha.type);
 
@@ -306,7 +319,7 @@
 							$('#id-trap-state').prop('checked', trap.state == 'on');
 							$('#id-trap-autoIpBlock-state').prop('checked', trap.autoIpBlock == 'on');
 							$('#id-trap-uri').val(trap.uri);
-							$('#id-trap-ipBlockExpireInSeconds').val(trap.ipBlockExpireInSeconds);
+							DurationPreset.set('id-trap-ipBlockExpireSelect', trap.ipBlockExpireInSeconds);
 							$('#id-trap-action').val(trap.action);
 
 							disableItems('id-trap-state',  trap.state != 'on', true);
@@ -351,11 +364,7 @@
 							return d.autoIpBlock == 'on' ? '是' : '否';
 						}},
 						{field: 'ipBlockExpireInSeconds', title: 'IP屏蔽时长', width: 100, templet: function(d) {
-							if (d.ipBlockExpireInSeconds == 0) {
-								return '永久';
-							} else {
-								return d.ipBlockExpireInSeconds + ' 秒';
-							}
+							return DurationPreset.format(d.ipBlockExpireInSeconds);
 						}},
 						{field: 'description', title: '备注', minWidth: 200},
 						{fixed: 'right', title:'操作', width: 110, minWidth: 110, toolbar: '#id-toolbar-list'}
@@ -402,6 +411,10 @@
 						}
 
 						form.val('filter-form-rule', data);
+
+						// 屏蔽时长回填预设下拉/自定义输入框
+						DurationPreset.set('id-ipBlockExpireSelect', data.ipBlockExpireInSeconds);
+						form.render(null, 'filter-form-rule');
 					}
 				});
 
@@ -418,7 +431,12 @@
 				    field.autoIpBlock = (field.autoIpBlock == 'on' ? 'on' : 'off');
 					field.uri = field.uri.trim();
 					field.action = field.action;
-					field.ipBlockExpireInSeconds = parseInt(field.ipBlockExpireInSeconds);
+					var blockSeconds = DurationPreset.read('id-trap-ipBlockExpireSelect');
+					if (blockSeconds === null) {
+						popup.failure('请输入IP屏蔽时长（秒）');
+						return false;
+					}
+					field.ipBlockExpireInSeconds = blockSeconds;
 
 					var param = {siteId : $('#site').val()};
 					param.trap = JSON.stringify(field);
@@ -441,9 +459,21 @@
 					var field = data.field;
 					field.state = field.state == 'on' ? 'on' : 'off';
 					field.autoIpBlock = (field.autoIpBlock == 'on' ? 'on' : 'off');
-					field.ipBlockExpireInSeconds = parseInt(field.ipBlockExpireInSeconds);
+					var blockSeconds = DurationPreset.read('id-captcha-ipBlockExpireSelect');
+					if (blockSeconds === null) {
+						popup.failure('请输入IP屏蔽时长（秒）');
+						return false;
+					}
+					field.ipBlockExpireInSeconds = blockSeconds;
 					field.maxFailTimes = parseInt(field.maxFailTimes);
-					field.expireInSeconds = parseInt(field.expireInSeconds);
+
+					// expireInSeconds=0 会让验证 Cookie 立即过期，必须大于 0
+					var tokenSeconds = DurationPreset.read('id-captcha-expireSelect');
+					if (tokenSeconds === null || tokenSeconds < 1) {
+						popup.failure('验证通过后的有效时间必须大于 0 秒');
+						return false;
+					}
+					field.expireInSeconds = tokenSeconds;
 
 					var param = {siteId : $('#site').val()};
 					param.captcha = JSON.stringify(field);
@@ -470,6 +500,12 @@
 					if (field.autoIpBlock != 'on') {
 						field.autoIpBlock = 'off';
 					}
+					var blockSeconds = DurationPreset.read('id-ipBlockExpireSelect');
+					if (blockSeconds === null) {
+						popup.failure('请输入IP屏蔽时长（秒）');
+						return false;
+					}
+					field.ipBlockExpireInSeconds = blockSeconds;
 					var param = {siteId : $('#site').val()};
 					param.rule = JSON.stringify(field);
 					
@@ -533,6 +569,26 @@
 					initActionSelect('id-action', 'coding', function() {
 						form.render($('#id-action'));
 					});
+
+					DurationPreset.render('id-captcha-ipBlockExpireSelect', {input: 'id-captcha-ipBlockExpireInSeconds', selected: 600});
+					DurationPreset.render('id-captcha-expireSelect', {input: 'id-captcha-expireInSeconds', selected: 604800, permanent: false});
+					DurationPreset.render('id-trap-ipBlockExpireSelect', {input: 'id-trap-ipBlockExpireInSeconds', selected: 600});
+					DurationPreset.render('id-ipBlockExpireSelect', {input: 'id-ipBlockExpireInSeconds', selected: 600, customText: '自定义（秒）…'});
+					form.render();
+				});
+
+				// 监听时长预设选择
+				form.on('select(filter-captcha-ipBlockExpire)', function(data) {
+					DurationPreset.sync('id-captcha-ipBlockExpireSelect');
+				});
+				form.on('select(filter-captcha-expire)', function(data) {
+					DurationPreset.sync('id-captcha-expireSelect');
+				});
+				form.on('select(filter-trap-ipBlockExpire)', function(data) {
+					DurationPreset.sync('id-trap-ipBlockExpireSelect');
+				});
+				form.on('select(filter-ipBlockExpire)', function(data) {
+					DurationPreset.sync('id-ipBlockExpireSelect');
 				});
 			});
 		</script>

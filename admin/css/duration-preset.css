@@ -1,0 +1,4 @@
+/* 屏蔽时长预设：自定义秒数输入行与单位后缀（控件宽度、排列随各页面布局） */
+.expire-custom-wrap {display: flex; margin-top: 8px;}
+.expire-custom-wrap .layui-input {flex: 1;}
+.expire-custom-wrap .expire-seconds-suffix {line-height: 38px; margin-left: 8px; white-space: nowrap;}
