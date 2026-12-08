@@ -13,6 +13,11 @@
 				height: 100%;
 				box-sizing: border-box;
 			}
+			/* 模块开关与左侧文字垂直居中：layui 默认开关中心比标签文字中心低 1px */
+			#id-whiteip-state + .layui-form-switch,
+			#id-blackip-state + .layui-form-switch {
+				margin-top: 7px;
+			}
 		</style>
 	</head>
 	<body class="pear-container">
@@ -45,14 +50,14 @@
 					<div class="layui-card-body">
 						<div class="layui-row layui-form" lay-filter="filter-ip">
 							<div class="layui-col-md2">
-								<label class="layui-form-label" style="width: auto; padding-left: 0px;">白名单</label>
+								<label class="layui-form-label" style="width: auto; padding: 9px 10px 9px 0;">白名单</label>
 								<div class="layui-input-block" style="margin-left: 0px;">
 									<input type="checkbox" name="whiteIP" lay-skin="switch" id="id-whiteip-state" module-id="whiteIP" lay-filter="filter-ip-module-state" title="ON|OFF" />
 								</div>
 							</div>
 							<div class="layui-col-md2">
-								<label class="layui-form-label">黑名单</label>
-								<div class="layui-input-block">
+								<label class="layui-form-label" style="width: auto; padding: 9px 10px 9px 0;">黑名单</label>
+								<div class="layui-input-block" style="margin-left: 0px;">
 									<input type="checkbox" name="blackIP" lay-skin="switch" id="id-blackip-state" module-id="blackIP" lay-filter="filter-ip-module-state" title="ON|OFF" />
 								</div>
 							</div>
@@ -85,7 +90,7 @@
 			<div class="layui-form-text" style="display: flex; flex: 1 1 auto; min-height: 0;">
 				<textarea name="content" placeholder="每行一个 IP/CIDR，支持 # 注释：&#10;# 办公网段&#10;10.0.0.0/24&#10;192.168.1.10 # 封禁：异常扫描" style="flex: 1 1 auto; height: auto; min-height: 120px; resize: none; box-sizing: border-box;" class="layui-textarea"></textarea>
 			</div>
-			<div style="margin-top: 12px; text-align: right;">
+			<div style="display: flex; justify-content: flex-end; align-items: flex-end; gap: 10px; margin-top: 12px;">
 				<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="filter-iplist-save">保存</button>
 				<button type="button" class="pear-btn" lay-on="cancel">取消</button>
 			</div>

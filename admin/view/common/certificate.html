@@ -81,7 +81,7 @@
 
 			<div class="layui-row layui-col-space10">
 				<div class="layui-col-md12">
-					<div style="float: right;">
+					<div style="display: flex; justify-content: flex-end; align-items: flex-end; gap: 10px;">
 						<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="rule_save">保存</button>
 						<button type="button" class="pear-btn" lay-on="ruleCancel">取消</button>
 					</div>
@@ -89,7 +89,7 @@
 			</div>
 		</form>
 
-		<form class="layui-form" style="background-color:#fff;padding: 15px 20px;display: none;" lay-filter="form_acme" id="form_acme">
+		<form class="layui-form" style="background-color:#fff;padding: 15px 15px 10px;display: none;" lay-filter="form_acme" id="form_acme">
 			<blockquote class="layui-elem-quote" style="margin-bottom: 15px; line-height: 25px;">
 				仅支持 HTTP-01 验证，不支持泛域名。<br>
 				请确保域名已在“防护站点”中添加，且公网 80 端口可访问。<br>
@@ -128,7 +128,7 @@
 			</div>
 
 			<div class="layui-form-item" style="margin-bottom: 0;">
-				<div class="layui-input-block" style="text-align: right;">
+				<div class="layui-input-block" style="display: flex; justify-content: flex-end; align-items: flex-end; gap: 10px;">
 					<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="acme_apply">申请</button>
 					<button type="button" class="pear-btn" lay-on="acmeCancel">取消</button>
 				</div>
@@ -139,8 +139,7 @@
 			<button class="pear-btn pear-btn-primary pear-btn-md" lay-event="add">
 				<i class="layui-icon layui-icon-add-1"></i>
 				添加证书
-			</button>
-			<button class="pear-btn pear-btn-success pear-btn-md" lay-event="acme">
+			</button><button class="pear-btn pear-btn-success pear-btn-md" lay-event="acme" style="margin-left:10px;">
 				<i class="layui-icon layui-icon-vercode"></i>
 				申请免费证书
 			</button>

@@ -44,7 +44,7 @@
 			</div>
 			<div class="layui-row layui-col-space10">
 				<div class="layui-col-md12">
-					<div style="float: right;">
+					<div style="display: flex; justify-content: flex-end; align-items: flex-end; gap: 10px;">
 						<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="filter-rule-save">保存</button>
 						<button type="button" class="pear-btn" lay-on="cancel">取消</button>
 					</div>
@@ -217,7 +217,7 @@
 						title: title,
 						shade: 0.6,
 						shadeClose: true,
-						area: ['430px', '440px'],
+						area: ['430px', 'auto'],
 						content: $('#id-form-rule'),
 						end: function() {
 							$("#id-form-rule").trigger("reset");
