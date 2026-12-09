@@ -126,8 +126,8 @@
 			},
 			{
 				"id": 72,
-				"title": "密码修改",
-				"icon": "layui-icon layui-icon-console",
+				"title": "账号设置",
+				"icon": "layui-icon layui-icon-username",
 				"type": 1,
 				"openType": "_iframe",
 				"href": "view/system/password.html"
