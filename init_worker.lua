@@ -132,27 +132,26 @@ if is_global_option_on("waf") then
         utils.start_timer_every(delay, get_rules_timer_handler)
     end
 
-    if is_system_option_on("mysql") then
-        if worker_id == 0 then
-            utils.start_timer(0, sql.check_table)
-            utils.start_timer_every(2, sql.write_sql_queue_to_mysql, constants.KEY_ATTACK_LOG)
-            utils.start_timer_every(2, sql.write_sql_queue_to_mysql, constants.KEY_IP_BLOCK_LOG)
-            utils.start_timer_every(2, sql.update_waf_status)
-            -- 城市级统计改为 30 秒批量 upsert：减少连接往返和唯一索引写放大
-            utils.start_timer_every(30, sql.update_traffic_stats)
+end
 
-            -- 首次在下一个低峰期（03:30）清理过期攻击日志，之后每 24 小时一次
-            utils.start_timer(seconds_until_retention(), function(premature)
-                if premature then
-                    return
-                end
+-- 统计落库与全局 WAF 开关无关：关闭防护后请求仍要计入流量统计
+if is_system_option_on("mysql") and ngx.worker.id() == 0 then
+    utils.start_timer(0, sql.check_table)
+    utils.start_timer_every(2, sql.write_sql_queue_to_mysql, constants.KEY_ATTACK_LOG)
+    utils.start_timer_every(2, sql.write_sql_queue_to_mysql, constants.KEY_IP_BLOCK_LOG)
+    utils.start_timer_every(2, sql.update_waf_status)
+    -- 城市级统计改为 30 秒批量 upsert：减少连接往返和唯一索引写放大
+    utils.start_timer_every(30, sql.update_traffic_stats)
 
-                sql.purge_attack_log()
-                utils.start_timer_every(24 * 3600, sql.purge_attack_log)
-            end)
+    -- 首次在下一个低峰期（03:30）清理过期攻击日志，之后每 24 小时一次
+    utils.start_timer(seconds_until_retention(), function(premature)
+        if premature then
+            return
         end
-    end
 
+        sql.purge_attack_log()
+        utils.start_timer_every(24 * 3600, sql.purge_attack_log)
+    end)
 end
 
 -- 免费证书自动续期：只在一个 worker 中启动，外部调度器也可调用 renew-due 接口
