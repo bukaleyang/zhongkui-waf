@@ -5,6 +5,33 @@
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
 		<title>系统设置</title>
 		<link href="../../component/pear/css/pear.css" rel="stylesheet">
+		<style>
+			/* 开关与左侧标签文字垂直居中 */
+			.layui-input-block:has(> .layui-form-switch) {
+				display: flex;
+				align-items: center;
+				min-height: 38px;
+			}
+
+			.layui-input-block:has(> .layui-form-switch) > .layui-form-switch {
+				margin-top: 0;
+			}
+
+			/* MySQL 行：开关、右侧说明文字与标签同一水平线 */
+			.layui-input-group:has(> .layui-form-switch) {
+				display: flex;
+				align-items: center;
+				height: 38px;
+			}
+
+			.layui-input-group:has(> .layui-form-switch) > .layui-form-switch {
+				margin: 0;
+			}
+
+			.layui-input-group:has(> .layui-form-switch) > .layui-input-suffix {
+				height: auto;
+			}
+		</style>
 	</head>
 	<body class="pear-container">
 		<div class="layui-row layui-col-space10">
