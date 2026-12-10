@@ -19,11 +19,11 @@ LEGO_LINUX_AMD64_SHA256=2a35505089e7772c92e1e9ac144df91151ef2eca8568630db0ff91fc
 LEGO_LINUX_ARM64_SHA256=15b14ec2ab14fde69cc8396eb0204c5ce4327e31a486953225a6059b26db3e8c
 
 cd /usr/local/src
-if [ ! -x "openresty-1.25.3.2.tar.gz" ]; then
-    wget https://openresty.org/download/openresty-1.25.3.2.tar.gz
+if [ ! -x "openresty-1.31.9.1.tar.gz" ]; then
+    wget https://openresty.org/download/openresty-1.31.9.1.tar.gz
 fi
-tar zxf openresty-1.25.3.2.tar.gz
-cd openresty-1.25.3.2
+tar zxf openresty-1.31.9.1.tar.gz
+cd openresty-1.31.9.1
 
 ./configure --prefix=$OPENRESTY_PATH \
 --with-http_ssl_module \
@@ -160,16 +160,6 @@ cd ./libinjection-master
 make all
 mv ./src/libinjection.so $OPENRESTY_PATH/lualib/libinjection.so
 echo -e "\033[34m[libinjection安装成功]\033[0m"
-
-
-cd /usr/local/src
-if [ ! -x "luaossl-rel-20220711.tar.gz" ]; then
-    wget -O /usr/local/src/luaossl-rel-20220711.tar.gz https://github.com/wahern/luaossl/archive/refs/tags/rel-20220711.tar.gz
-fi
-tar -zxf luaossl-rel-20220711.tar.gz
-cd ./luaossl-rel-20220711
-make all5.1 includedir=$OPENRESTY_PATH/luajit/include/luajit-2.1 && make install5.1
-echo -e "\033[34m[luaossl安装成功]\033[0m"
 
 
 cd /usr/local/src

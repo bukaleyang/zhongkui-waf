@@ -101,15 +101,6 @@ IP地理位置识别需要下载MaxMind的IP地址数据文件及安装该IP数�
 
     Windows系统用户要自行编译，生成`libmaxminddb.dll`文件，具体参考`maxmind/libmaxminddb`官方文档[using-cmake](https://github.com/maxmind/libmaxminddb#using-cmake)。
 
-#### luaossl库
-
-```bash
-wget -O /usr/local/src/luaossl-rel-20220711.tar.gz https://github.com/wahern/luaossl/archive/refs/tags/rel-20220711.tar.gz
-tar -zxf luaossl-rel-20220711.tar.gz
-cd ./luaossl-rel-20220711
-make all5.1 includedir=/usr/local/openresty/luajit/include/luajit-2.1 && make install5.1
-```
-
 #### LuaFileSystem库
 
 ```shell
