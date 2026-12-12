@@ -3,7 +3,7 @@
 
 -- 上传文件相关解析工具：
 --   * 按 RFC 2045 token 解析 Content-Disposition 参数
---   * 扩展名白名单/危险扩展名判定
+--   * 扩展名白名单判定
 --   * multipart/form-data 逐行扫描
 --
 -- 解析约定：
@@ -29,39 +29,6 @@ local type = type
 local _M = {}
 
 local MAX_FILE_NAME_LEN = 1024
-
--- 服务端可直接执行的扩展名：文件名中任意一段命中即拦截
--- 用于阻断 a.php.jpg / a.jsp.png 这类“最后一段是白名单类型”的绕过
-local DANGEROUS_SEGMENT_EXTS = {
-    php = true, php3 = true, php4 = true, php5 = true, php6 = true, php7 = true, php8 = true,
-    phtml = true, pht = true, phtm = true, phps = true, phar = true,
-    jsp = true, jspx = true, jspf = true, jsw = true, jsv = true,
-    asp = true, aspx = true, asa = true, asax = true, ascx = true, ashx = true, asmx = true,
-    cer = true, cdx = true,
-    cgi = true, pl = true, pm = true, py = true, pyc = true, rb = true, erb = true,
-    sh = true, bash = true,
-    exe = true, dll = true, com = true, bat = true, cmd = true, vbs = true, vbe = true,
-    ps1 = true, psd1 = true, psm1 = true, msi = true, scr = true,
-    jar = true, war = true, ear = true, class = true,
-    hta = true, htc = true, htaccess = true, htpasswd = true, htgroup = true,
-    shtml = true, shtm = true, stm = true,
-    cshtml = true, vbhtml = true, razor = true,
-    cfm = true, cfml = true, cfc = true,
-    soap = true, rem = true, axd = true, jhtml = true,
-    ["do"] = true, ["action"] = true
-}
-
--- 只有“最后一段”是这些类型时才拦截：
--- 既做纵深防御（即使管理员把 svg/html 加进白名单也不放行），
--- 又避免把 app.js.zip 这类正常压缩包误拦
-local DANGEROUS_FINAL_EXTS = {
-    html = true, htm = true, xhtml = true, xht = true,
-    svg = true, xml = true, xsl = true, xslt = true,
-    js = true, mjs = true, wasm = true,
-    swf = true,
-    lua = true, sql = true,
-    ini = true, env = true, conf = true, config = true
-}
 
 -- RFC 2045 tspecials: ()<>@,;:\"/[]?=
 local TSPECIALS = [[()<>@,;:\"/[]?=]]
@@ -493,7 +460,7 @@ function _M.build_allowed(rules)
 
     if type(rules) == "table" then
         for _, r in ipairs(rules) do
-            if type(r) == "table" and r.state == "on" then
+            if type(r) == "table" and type(r.state) == "string" and lower(r.state) == "on" then
                 local ext = r.rule
                 if type(ext) == "string" then
                     ext = lower(trim_spaces(ext))
@@ -564,7 +531,7 @@ end
 
 -- 校验单个文件名（已经过解码/归一化）。
 -- 校验点：
---   * 双扩展名：任意一段是可执行扩展名即拒绝（a.php.jpg、shell.php/.jpg）
+--   * 只校验最后一段扩展名，其它分段（域名、版本号）不参与
 --   * 空字节/控制字符：拒绝
 --   * NTFS ADS：文件名含 ":" 即拒绝（shell.php::$DATA）
 --   * 路径穿越：任何 ".." 段拒绝
@@ -606,16 +573,7 @@ local function check_one_filename(name, allowed, max_len)
         return false, "alternate_data_stream"
     end
 
-    local lname = lower(path)
     local lbase = lower(base)
-
-    -- 先检查整个文件名（包含目录段）中的可执行扩展名，
-    -- 防止 shell.php/.jpg 这类“最后一段是白名单类型”的绕过
-    for seg in lname:gmatch("%.([%w_%-]+)") do
-        if DANGEROUS_SEGMENT_EXTS[seg] then
-            return false, "dangerous_extension:" .. seg
-        end
-    end
 
     local last = nil
     for seg in lbase:gmatch("%.([%w_%-]+)") do
@@ -626,10 +584,6 @@ local function check_one_filename(name, allowed, max_len)
         return false, "no_extension"
     end
 
-    if DANGEROUS_FINAL_EXTS[last] then
-        return false, "dangerous_extension:" .. last
-    end
-
     if not allowed[last] then
         return false, "extension_not_allowed:" .. last
     end
@@ -638,7 +592,7 @@ local function check_one_filename(name, allowed, max_len)
 end
 
 -- 返回: ok, reason
--- reason 示例: no_extension / dangerous_extension:php / extension_not_allowed:exe
+-- reason 示例: no_extension / extension_not_allowed:exe
 function _M.check_filename(name, allowed, max_len)
     if type(name) ~= "string" then
         return false, "invalid_filename"
@@ -887,8 +841,7 @@ function _M.scan_multipart(body, boundary, opts)
                             is_file = true
                         end
 
-                        -- 没有 filename 的普通字段也要检查字段名：部分上传接口会用
-                        -- 字段名作为落盘文件名，字段名带危险扩展名时同样拦截。
+                        -- 带点的字段名也交给 on_part，由调用方决定是否处理
                         local name_has_dot = parsed.name and find(parsed.name, ".", 1, true) ~= nil
 
                         if (#names > 0 or name_has_dot) and opts.on_part then

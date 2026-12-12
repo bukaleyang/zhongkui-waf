@@ -687,15 +687,6 @@ function _M.is_evil_request_body()
                     return false
                 end
 
-                -- 字段名通常不是文件名；只有明显带危险扩展名时才拦截，
-                -- 避免把 name="file" 这类普通字段误判为上传文件名
-                if cd.name and find(cd.name, ".", 1, true) then
-                    local ok, reason = upload.check_filename(cd.name, {})
-                    if not ok and match(reason, "^dangerous_extension") then
-                        return do_upload_block("field_name:" .. tostring(reason), line)
-                    end
-                end
-
                 for _, file_name in ipairs(upload.candidate_filenames(cd)) do
                     if _M.is_evil_file_ext(file_name, line) then
                         return true

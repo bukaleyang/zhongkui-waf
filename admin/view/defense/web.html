@@ -79,7 +79,7 @@
 									<li module-id="cookie" description="开启后将对请求所携带的Cookie进行检测">Cookie检测</li>
 									<li module-id="post" description="开启后将对请求体进行检测">Post检测</li>
 									<li module-id="httpMethod" description="白名单模式：列表内的方法是允许的，其它方法一律拦截">HTTP方法检测</li>
-									<li module-id="fileExt" description="白名单模式：列表内的文件类型允许上传，不在列表中或含危险扩展名的文件将被拦截">文件上传检测</li>
+									<li module-id="fileExt" description="白名单模式：列表内的文件类型允许上传，不在列表中的文件将被拦截">文件上传检测</li>
 									<li module-id="sqlixss">语义分析</li>
 								</ul>
 								<div class="layui-tab-content">
@@ -493,7 +493,10 @@
 					var currentModuleId = $('#id-tab-rules li.layui-this').attr('module-id');
 					if (currentModuleId == 'fileExt') {
 						$('#id-attackType').val('file_ext');
+						// 白名单条目默认开启，否则新增后不生效
+						$('#id-rule-state').prop('checked', true);
 						form.render('select', 'filter-form-rule');
+						form.render('checkbox', 'filter-form-rule');
 					} else if (currentModuleId == 'httpMethod') {
 						$('#id-attackType').val('unsafe_method');
 						form.render('select', 'filter-form-rule');

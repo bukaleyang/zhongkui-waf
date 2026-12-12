@@ -1,5 +1,5 @@
 {
-    "nextId": 37,
+    "nextId": 40,
     "moduleName": "文件上传白名单",
     "rules": [
         {
@@ -287,6 +287,30 @@
             "state": "on",
             "action": "allow",
             "rule": "otf",
+            "attackType": "file_ext",
+            "severityLevel": "high"
+        },
+        {
+            "id": 37,
+            "state": "on",
+            "action": "allow",
+            "rule": "pem",
+            "attackType": "file_ext",
+            "severityLevel": "high"
+        },
+        {
+            "id": 38,
+            "state": "on",
+            "action": "allow",
+            "rule": "crt",
+            "attackType": "file_ext",
+            "severityLevel": "high"
+        },
+        {
+            "id": 39,
+            "state": "on",
+            "action": "allow",
+            "rule": "key",
             "attackType": "file_ext",
             "severityLevel": "high"
         }
