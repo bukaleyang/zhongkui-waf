@@ -12,6 +12,11 @@ lua_shared_dict dict_sql_queue 10m;
 lua_package_path "/usr/local/openresty/zhongkui-waf/?.lua;/usr/local/openresty/zhongkui-waf/lib/?.lua;/usr/local/openresty/zhongkui-waf/admin/lua/?.lua;;";
 init_by_lua_file  /usr/local/openresty/zhongkui-waf/init.lua;
 init_worker_by_lua_file /usr/local/openresty/zhongkui-waf/init_worker.lua;
+
+# 出站 HTTPS 的 CA 信任库：系统 CA 优先，缺失时回退随包 ca-bundle.pem。
+# 由 init.lua / install.sh 生成；必须放在 http 级，init_worker 定时器没有 server 上下文。
+include /usr/local/openresty/zhongkui-waf/conf/certs/ca.conf;
+
 access_by_lua_file /usr/local/openresty/zhongkui-waf/waf.lua;
 body_filter_by_lua_file /usr/local/openresty/zhongkui-waf/body_filter.lua;
 header_filter_by_lua_file /usr/local/openresty/zhongkui-waf/header_filter.lua;
