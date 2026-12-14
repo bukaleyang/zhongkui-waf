@@ -37,14 +37,6 @@ if request_uri and request_uri:sub(1, 28) == "/.well-known/acme-challenge/" then
     return
 end
 
--- Local renewal scheduler endpoint must bypass WAF browser challenges
-if request_uri == "/common/certificate/acme/renew-due" then
-    local ip = ngx.var.remote_addr or ""
-    if ip == "127.0.0.1" or ip == "::1" or ip == "::ffff:127.0.0.1" then
-        return
-    end
-end
-
 if is_site_option_on("waf") then
 
     lib.is_white_ip()

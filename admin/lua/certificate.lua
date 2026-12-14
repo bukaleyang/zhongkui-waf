@@ -315,14 +315,7 @@ function _M.do_request()
     local uri = ngx.var.uri
     local reload = false
 
-    -- 本机调度器可免登录调用续期检查；公网访问仍需登录
-    local is_local_renew = false
-    if uri == "/common/certificate/acme/renew-due" then
-        local ip = ngx.var.remote_addr or ""
-        is_local_renew = ip == "127.0.0.1" or ip == "::1" or ip == "::ffff:127.0.0.1"
-    end
-
-    if not is_local_renew and user.check_auth_token() == false then
+    if user.check_auth_token() == false then
         response.code = 401
         response.msg = "User not logged in"
         ngx.status = 401
@@ -358,14 +351,6 @@ function _M.do_request()
         else
             ngx.log(ngx.ERR, "ACME renew crashed: ", tostring(renewed))
             response = {code = 500, msg = "证书续期失败: " .. tostring(renewed)}
-        end
-    elseif uri == "/common/certificate/acme/renew-due" then
-        local called, renewed = pcall(acme.renew_due)
-        if called then
-            response = renewed
-        else
-            ngx.log(ngx.ERR, "ACME renew-due crashed: ", tostring(renewed))
-            response = {code = 500, data = {checked = 0, renewed = 0, failed = 0}, msg = ""}
         end
     elseif uri == "/common/certificate/list" then
         -- 查询证书列表：风险优先（过期/不可用/即将到期在前），同组按到期日升序

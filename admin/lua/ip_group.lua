@@ -78,12 +78,6 @@ function _M.do_request()
     local uri = ngx.var.uri
     local reload = false
 
-    -- 本机调度器入口，由 admin.conf 限定只允许 127.0.0.1 访问
-    if uri == "/common/ipgroups/refresh-due" then
-        ngx.say(cjson_encode(threat_intel.refresh_due()))
-        return
-    end
-
     if user.check_auth_token() == false then
         response.code = 401
         response.msg = 'User not logged in'

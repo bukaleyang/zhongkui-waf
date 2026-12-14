@@ -48,7 +48,6 @@
         "state": "on",
         "hourUTC": 5,
         "minuteUTC": 10,
-        "adminPort": 1226,
         "connectTimeout": 5000,
         "sendTimeout": 10000,
         "readTimeout": 30000,

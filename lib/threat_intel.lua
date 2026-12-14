@@ -41,7 +41,6 @@ local DEFAULT_SETTINGS = {
     enabled = true,
     hourUTC = 5,
     minuteUTC = 10,
-    adminPort = 1226,
     connectTimeout = 5000,
     sendTimeout = 10000,
     readTimeout = 30000,
@@ -80,7 +79,6 @@ local function get_settings()
     end
     settings.hourUTC = clamp(tonumber(settings.hourUTC) or 5, 0, 23)
     settings.minuteUTC = clamp(tonumber(settings.minuteUTC) or 10, 0, 59)
-    settings.adminPort = clamp(tonumber(settings.adminPort) or 1226, 1, 65535)
     settings.connectTimeout = math.max(1000, tonumber(settings.connectTimeout) or 5000)
     settings.sendTimeout = math.max(1000, tonumber(settings.sendTimeout) or 10000)
     settings.readTimeout = math.max(1000, tonumber(settings.readTimeout) or 30000)
@@ -726,55 +724,6 @@ function _M.refresh(opts)
     }
 end
 
-function _M.refresh_due()
-    local settings = get_settings()
-    if not settings.enabled then
-        return {code = 200, data = {skipped = true}, msg = "威胁情报自动更新已关闭"}
-    end
-
-    return _M.refresh()
-end
-
--- 本机 admin 接口只做一次普通 HTTP 请求，HTTPS 拉取在 admin server 上下文中执行。
-local function request_refresh_due(settings)
-    local httpc, err = http.new()
-    if not httpc then
-        return nil, tostring(err)
-    end
-    httpc:set_timeouts(3000, 3000, 120000)
-
-    local ok, connect_err = httpc:connect({
-        scheme = "http",
-        host = "127.0.0.1",
-        port = settings.adminPort,
-    })
-    if not ok then
-        httpc:close()
-        return nil, "连接本机管理端口失败: " .. tostring(connect_err)
-    end
-
-    local res, request_err = httpc:request({
-        method = "GET",
-        path = "/common/ipgroups/refresh-due",
-        headers = {
-            Host = "127.0.0.1:" .. tostring(settings.adminPort),
-            ["Connection"] = "close",
-        },
-    })
-    if not res then
-        httpc:close()
-        return nil, "请求本机管理接口失败: " .. tostring(request_err)
-    end
-
-    local body, read_err = read_limited(res, 1024 * 1024)
-    httpc:close()
-    if not body then
-        return nil, read_err
-    end
-
-    return body
-end
-
 -- 把 UTC 时间转换成 epoch，避免 os.time 按本地时区解释。
 local function utc_to_epoch(t)
     local y, m, d = t.year, t.month, t.day
@@ -832,20 +781,16 @@ function _M._timer_handler(premature)
         return
     end
 
-    local body, err = request_refresh_due(settings)
-    local ok, result = false, nil
+    local called, result = pcall(_M.refresh)
+    local err
 
-    if body then
-        ok, result = pcall(cjson_decode, body)
-    end
-
-    if ok and type(result) == "table" and result.code == 200 then
+    if called and type(result) == "table" and result.code == 200 then
         local data = result.data or {}
         local failed = tonumber(data.failed or 0) or 0
 
         if failed == 0 and data.reloaded ~= false then
             retry_count = 0
-            ngx.log(ngx.INFO, "threat intel refresh: ", body)
+            ngx.log(ngx.INFO, "threat intel refresh: ", cjson_encode(result))
             schedule_next(settings)
             return
         end
@@ -854,9 +799,13 @@ function _M._timer_handler(premature)
         else
             err = format("%d 个数据源更新失败", failed)
         end
+    elseif called then
+        err = (type(result) == "table" and (result.msg or cjson_encode(result))) or "未知错误"
+    else
+        err = result
     end
 
-    ngx.log(ngx.ERR, "threat intel refresh failed: ", tostring(err or body))
+    ngx.log(ngx.ERR, "threat intel refresh failed: ", tostring(err))
 
     retry_count = retry_count + 1
     if retry_count <= 3 then
