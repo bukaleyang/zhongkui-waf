@@ -387,6 +387,7 @@
 							end: function () {
 								$("#form_rule").trigger("reset");
 								$("#form_rule").find("input[type='hidden']").val("");
+								setFormSaving(false);
 							}
 						});
 
@@ -454,6 +455,7 @@
 							end: function () {
 								$("#form_rule").trigger("reset");
 								$("#form_rule").find("input[type='hidden']").val("");
+								setFormSaving(false);
 							}
 						});
 					} else if (obj.event === 'acme') {
@@ -474,11 +476,26 @@
 					}
 				});
 
+				// 提交期间禁用保存按钮并转圈，避免重复提交
+				function setFormSaving(saving) {
+					var $btn = $('#form_rule button[lay-submit]');
+					if (saving) {
+						$btn.data('originHtml', $btn.html()).prop('disabled', true).css('opacity', 0.6)
+							.html('<i class="layui-icon layui-icon-loading layui-anim layui-anim-rotate layui-anim-loop"></i> 保存中');
+						return;
+					}
+
+					$btn.prop('disabled', false).css('opacity', 1).html($btn.data('originHtml') || '保存');
+				}
+
 				// 提交事件
 				form.on('submit(rule_save)', function (data) {
 					var field = data.field;
 
+					setFormSaving(true);
+
 					$.post('/common/certificate/save', { rule: JSON.stringify(field) }, function (res) {
+						setFormSaving(false);
 						if (res && res.code == 200) {
 							table.reloadData('table_rule');
 							layer.closeLast('page');
@@ -488,7 +505,10 @@
 							popup.failure(res.msg);
 							return false;
 						}
-					}, "json");
+					}, "json").fail(function () {
+						setFormSaving(false);
+						popup.failure('请求失败，请重试');
+					});
 
 					return false; // 阻止默认 form 跳转
 				});

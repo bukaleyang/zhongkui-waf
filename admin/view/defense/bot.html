@@ -9,6 +9,9 @@
 		<style>
 			.layui-form-select .layui-input {padding-right: 15px; cursor: pointer;}
 			.layui-tab-content {padding-bottom: 0px;}
+			/* 最后一个表单项到卡片底部留 10px（卡片内边距自带），保存栏与上下各留 10px */
+			.layui-form-item:has(+ .btn-save) {margin-bottom: 0;}
+			.btn-save {margin-top: 10px;}
 			/* 时长行覆盖 layui-input-group 的 table 布局为 flex，间距与后缀位置可控 */
 			.expire-input-group {display: flex; align-items: center;}
 			.expire-input-group .layui-form-select,
@@ -110,10 +113,12 @@
 													<div class="layui-input-suffix expire-seconds-suffix" data-custom-text="秒内有效" data-preset-text="内有效">内有效</div>
 												</div>
 											</div>
+											<div class="btn-save" style="display: none;">
 												<div class="layui-input-block" style="display:flex;align-items:center;gap:10px;">
 													<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="filter-captcha-save">保存</button>
 													<button type="reset" class="pear-btn">重置</button>
 												</div>
+											</div>
 											</form>
 										</div>
 										<div class="layui-tab-item">
@@ -158,10 +163,12 @@
 													<div class="layui-input-suffix expire-seconds-suffix" data-custom-text="秒" style="display:none;">秒</div>
 												</div>
 											</div>
+											<div class="btn-save" style="display: none;">
 												<div class="layui-input-block" style="display:flex;align-items:center;gap:10px;">
 													<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="filter-trap-save">保存</button>
 													<button type="reset" class="pear-btn">重置</button>
 												</div>
+											</div>
 											</form>
 										</div>
 									</div>
@@ -397,6 +404,7 @@
 							end: function() {
 								$("#id-form-rule").trigger("reset");
 								$("#id-form-rule").find("input[type='hidden']").val("");
+								setRuleSaving(false);
 							}
 						});
 
@@ -424,8 +432,22 @@
 					}
 				});
 
+				// 表单有改动才显示保存/重置；layui 开关和下拉会阻止冒泡，改用捕获阶段监听
+				var botConfigFormSel = 'form[lay-filter="filter-form-captcha"], form[lay-filter="filter-form-trap"]';
+				$(botConfigFormSel).on('input change keyup', ':input', function() {
+					$(this).closest('form').find('.btn-save').show();
+				});
+				document.addEventListener('click', function(e) {
+					var hit = e.target && e.target.closest ? e.target.closest('.layui-form-switch, .layui-form-select dd') : null;
+					var form = hit ? hit.closest('form') : null;
+					if (form && form.matches(botConfigFormSel)) {
+						$(form).find('.btn-save').show();
+					}
+				}, true);
+
 				// 陷阱配置提交保存
 				form.on('submit(filter-trap-save)', function(data) {
+					var $saveBar = $(data.elem).closest('.btn-save');
 					var field = data.field;
 					field.state = field.state == 'on' ? 'on' : 'off';
 				    field.autoIpBlock = (field.autoIpBlock == 'on' ? 'on' : 'off');
@@ -443,6 +465,7 @@
 
 					$.post('/bot/config/trap/update', param, function(res) {
 						if (res && res.code == 200) {
+							$saveBar.hide();
 							popup.success('保存成功');
 							return true;
 						} else {
@@ -456,6 +479,7 @@
 
 				// 人机验证配置提交保存
 				form.on('submit(filter-captcha-save)', function(data) {
+					var $saveBar = $(data.elem).closest('.btn-save');
 					var field = data.field;
 					field.state = field.state == 'on' ? 'on' : 'off';
 					field.autoIpBlock = (field.autoIpBlock == 'on' ? 'on' : 'off');
@@ -480,6 +504,7 @@
 
 					$.post('/bot/config/captcha/update', param, function(data) {
 						if (data && data.code == 200) {
+							$saveBar.hide();
 							popup.success('保存成功');
 							return true;
 						} else {
@@ -490,6 +515,18 @@
 
 					return false;
 				});
+
+				// 提交期间禁用保存按钮并转圈，避免重复提交
+				function setRuleSaving(saving) {
+					var $btn = $('#id-form-rule button[lay-submit]');
+					if (saving) {
+						$btn.data('originHtml', $btn.html()).prop('disabled', true).css('opacity', 0.6)
+							.html('<i class="layui-icon layui-icon-loading layui-anim layui-anim-rotate layui-anim-loop"></i> 保存中');
+						return;
+					}
+
+					$btn.prop('disabled', false).css('opacity', 1).html($btn.data('originHtml') || '保存');
+				}
 
 				// 规则提交保存事件
 				form.on('submit(filter-rule-save)', function(data) {
@@ -509,7 +546,10 @@
 					var param = {siteId : $('#site').val()};
 					param.rule = JSON.stringify(field);
 					
+					setRuleSaving(true);
+
 					$.post('/bot/ua/rule/save',  param, function(res) {
+						setRuleSaving(false);
 						if (res && res.code == 200) {
 							table.reloadData('id-table-rules');
 							layer.closeLast('page');
@@ -518,7 +558,10 @@
 						} else {
 							popup.failure(res.msg);
 						}
-					}, "json");
+					}, "json").fail(function() {
+						setRuleSaving(false);
+						popup.failure('请求失败，请重试');
+					});
 
 					return false;
 				});

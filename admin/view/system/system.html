@@ -241,7 +241,7 @@
 			</div>
 		</div>
 
-		<div class="layui-row layui-col-space10">
+		<div class="layui-row layui-col-space10" style="padding-bottom: 10px;">
 			<div class="layui-col-md6">
 				<form class="layui-form" lay-filter="filter-form-redis">
 					<div class="layui-card" lay-filter="component-form-element">
@@ -284,9 +284,11 @@
 									<input type="text" name="poolSize" lay-verify="redis|number" lay-reqtext="连接池大小不能为空" autocomplete="off" class="layui-input" />
 									</div>
 								</div>
-								<div class="layui-input-block" style="display:flex;align-items:center;gap:10px;">
-									<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="filter-form-redis-save">保存</button>
-									<button type="reset" class="pear-btn">重置</button>
+								<div class="btn-save" style="display: none;">
+									<div class="layui-input-block" style="display:flex;align-items:center;gap:10px;">
+										<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="filter-form-redis-save">保存</button>
+										<button type="reset" class="pear-btn">重置</button>
+									</div>
 								</div>
 							</div>
 						</div>
@@ -336,9 +338,11 @@
 									<input type="text" name="poolSize" lay-verify="mysql|number" lay-reqtext="连接池大小不能为空" autocomplete="off" class="layui-input" />
 									</div>
 								</div>
-								<div class="layui-input-block" style="display:flex;align-items:center;gap:10px;">
-									<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="filter-form-mysql-save">保存</button>
-									<button type="reset" class="pear-btn">重置</button>
+								<div class="btn-save" style="display: none;">
+									<div class="layui-input-block" style="display:flex;align-items:center;gap:10px;">
+										<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="filter-form-mysql-save">保存</button>
+										<button type="reset" class="pear-btn">重置</button>
+									</div>
 								</div>
 							</div>
 						</div>
@@ -546,7 +550,9 @@
 					var $form = $(elem).parents('form');
 
 					getFormfiled($form, field);
-					update({redis: JSON.stringify(field)});
+					update({redis: JSON.stringify(field)}, function() {
+						$form.find('.btn-save').hide();
+					});
 
 					return false;
 				});
@@ -557,7 +563,9 @@
 					var $form = $(elem).parents('form');
 
 					getFormfiled($form, field);
-					update({mysql: JSON.stringify(field)});
+					update({mysql: JSON.stringify(field)}, function() {
+						$form.find('.btn-save').hide();
+					});
 
 					return false;
 				});

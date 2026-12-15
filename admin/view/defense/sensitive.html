@@ -273,6 +273,7 @@
 						end: function() {
 							$("#id-form-rule").trigger("reset");
 							$("#id-form-rule").find("input[type='hidden']").val("");
+							setSaving($('#id-form-rule button[lay-submit]'), false);
 						}
 					});
 				}
@@ -306,6 +307,7 @@
 									content: $('#id-words'),
 									end: function() {
 										$("#id-words").trigger("reset");
+										setSaving($('#id-words button[lay-submit]'), false);
 									}
 								});
 
@@ -330,12 +332,26 @@
 					}
 				});
 
+				// 提交期间禁用保存按钮并转圈，避免重复提交
+				function setSaving($btn, saving) {
+					if (saving) {
+						$btn.data('originHtml', $btn.html()).prop('disabled', true).css('opacity', 0.6)
+							.html('<i class="layui-icon layui-icon-loading layui-anim layui-anim-rotate layui-anim-loop"></i> 保存中');
+						return;
+					}
+
+					$btn.prop('disabled', false).css('opacity', 1).html($btn.data('originHtml') || '保存');
+				}
+
 				// 提交事件
 				form.on('submit(filter-rule-save)', function(data) {
 					var field = data.field;
+					var $btn = $(data.elem);
 					var param = {siteId : $('#site').val()};
 					param.rule = JSON.stringify(field);
+					setSaving($btn, true);
 					$.post('/sensitive/rule/save',  param, function(data) {
+						setSaving($btn, false);
 						if (data && data.code == 200) {
 							table.reloadData('id-table-rules');
 							layer.closeLast('page');
@@ -345,7 +361,10 @@
 							popup.failure(data.msg);
 							return false;
 						}
-					}, "json");
+					}, "json").fail(function() {
+						setSaving($btn, false);
+						popup.failure('请求失败，请重试');
+					});
 
 					return false;
 				});
@@ -382,9 +401,12 @@
 				form.on('submit(filter-words-save)', function(data) {
 					var field = data.field; // 获取表单字段值
 					var content = field.content;
+					var $btn = $(data.elem);
 					var param = {siteId : $('#site').val()};
 					param.content = content;
+					setSaving($btn, true);
 					$.post('/sensitive/words/update',  param, function(data) {
+						setSaving($btn, false);
 						if (data && data.code == 200) {
 							layer.closeLast('page');
 							popup.success("已保存");
@@ -394,7 +416,10 @@
 							popup.failure(data.msg);
 							return false;
 						}
-					}, "json");
+					}, "json").fail(function() {
+						setSaving($btn, false);
+						popup.failure('请求失败，请重试');
+					});
 
 					return false;
 				});

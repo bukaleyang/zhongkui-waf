@@ -181,7 +181,7 @@
 											items += '</div><div class="layui-row layui-col-space10">';
 										}
 										items += '<div class="layui-col-md3">';
-										items += '<input type="checkbox" name="geoip_disallow_country" value="' + v.iso_code + '" title="' + v.name_cn + '" />';
+										items += '<input type="checkbox" name="geoip_disallow_country" lay-filter="geoipCountry" value="' + v.iso_code + '" title="' + v.name_cn + '" />';
 										items += '</div>';
 										if (idx == value.length - 1) {
 											var left = 4 - value.length % 4;
@@ -196,7 +196,7 @@
 								});
 
 								html += lis;
-								html += '<div style="float: right;display:inline-block;"><button type="submit" class="pear-btn pear-btn-primary pear-btn-sm" lay-submit lay-filter="filter-geoip-save">保存</button></div>';
+								html += '<div class="btn-save" style="float:right;display:none;"><button type="submit" class="pear-btn pear-btn-primary pear-btn-sm" lay-submit lay-filter="filter-geoip-save">保存</button></div>';
 								html += '</ul><div class="layui-tab-content">';
 								html += items;
 								html += '</div></div>';
@@ -230,10 +230,17 @@
 										});
 									}
 									form.render('checkbox', 'filter-form-geoip');
+									$('#id-tab-geoip .btn-save').show();
+								});
+
+								// 勾选变更后显示保存按钮
+								form.on('checkbox(geoipCountry)', function() {
+									$('#id-tab-geoip .btn-save').show();
 								});
 
 								// 保存地域级IP黑名单设置
 								form.on('submit(filter-geoip-save)', function(data) {
+									var $saveBar = $(data.elem).closest('.btn-save');
 									var arr = [];
 									$(':checkbox[name="geoip_disallow_country"]:checked').each(function() {
 										arr.push($(this).val());
@@ -242,6 +249,7 @@
 									var param = {siteId: $('#site').val(), countries: JSON.stringify(arr)}
 									$.post('/ip/filter/rule/geo/update', param, function(data) {
 										if (data && data.code == 200) {
+											$saveBar.hide();
 											popup.success("已保存");
 											return true;
 										} else {
@@ -310,6 +318,7 @@
 									end: function() {
 										$("#id-form-iplist").trigger("reset");
 										$("#id-form-iplist").find("input[type='hidden']").val("");
+										setIplistSaving(false);
 									}
 								});
 
@@ -328,11 +337,26 @@
 					}
 				});
 
+				// 提交期间禁用保存按钮并转圈，避免重复提交
+				function setIplistSaving(saving) {
+					var $btn = $('#id-form-iplist button[lay-submit]');
+					if (saving) {
+						$btn.data('originHtml', $btn.html()).prop('disabled', true).css('opacity', 0.6)
+							.html('<i class="layui-icon layui-icon-loading layui-anim layui-anim-rotate layui-anim-loop"></i> 保存中');
+						return;
+					}
+
+					$btn.prop('disabled', false).css('opacity', 1).html($btn.data('originHtml') || '保存');
+				}
+
 				// ip名单列表提交保存
 				form.on('submit(filter-iplist-save)', function(data) {
 					var field = data.field;
 
+					setIplistSaving(true);
+
 					$.post('/ip/filter/rule/update', {id: field.id, content: field.content.trim()}, function(data) {
+						setIplistSaving(false);
 						if (data && data.code == 200) {
 							table.reloadData('id-table-iplist');
 							layer.closeLast('page');
@@ -342,7 +366,10 @@
 							popup.failure(data.msg);
 							return false;
 						}
-					}, "json");
+					}, "json").fail(function() {
+						setIplistSaving(false);
+						popup.failure('请求失败，请重试');
+					});
 
 					return false;
 				});

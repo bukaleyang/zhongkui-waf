@@ -389,8 +389,21 @@
 						end: function() {
 							$("#id-form-rule").trigger("reset");
 							$("#id-form-rule").find("input[type='hidden']").val("");
+							setRuleSaving(false);
 						}
 					});
+				}
+
+				// 提交期间禁用保存按钮并转圈，避免重复提交
+				function setRuleSaving(saving) {
+					var $btn = $('#id-form-rule button[lay-submit]');
+					if (saving) {
+						$btn.data('originHtml', $btn.html()).prop('disabled', true).css('opacity', 0.6)
+							.html('<i class="layui-icon layui-icon-loading layui-anim layui-anim-rotate layui-anim-loop"></i> 保存中');
+						return;
+					}
+
+					$btn.prop('disabled', false).css('opacity', 1).html($btn.data('originHtml') || '保存');
 				}
 
 				// 规则提交保存事件
@@ -431,7 +444,10 @@
 					param.moduleId = moduleId;
 					param.rule = JSON.stringify(field);
 					
+					setRuleSaving(true);
+
 					$.post('/defense/rule/save',  param, function(res) {
+						setRuleSaving(false);
 						if (res && res.code == 200) {
 							reloadTableData();
 							layer.closeLast('page');
@@ -441,7 +457,10 @@
 							popup.failure(res.msg);
 							return false;
 						}
-					}, "json");
+					}, "json").fail(function() {
+						setRuleSaving(false);
+						popup.failure('请求失败，请重试');
+					});
 
 					return false; // 阻止默认 form 跳转
 				});

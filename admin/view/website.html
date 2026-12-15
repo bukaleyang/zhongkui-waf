@@ -1192,6 +1192,7 @@
 							refreshRowSslState();
 							form.render(null, 'filter-form-rule');
 							refreshForceHttpsState(true);
+							setSiteSaving(false);
 						}
 					});
 				}
@@ -1379,6 +1380,18 @@
 					resizeSiteLayer();
 				});
 
+				// 提交期间禁用保存按钮并转圈，避免重复提交
+				function setSiteSaving(saving) {
+					var $btn = $('#id-form-rule button[lay-submit]');
+					if (saving) {
+						$btn.data('originHtml', $btn.html()).prop('disabled', true).css('opacity', 0.6)
+							.html('<i class="layui-icon layui-icon-loading layui-anim layui-anim-rotate layui-anim-loop"></i> 保存中');
+						return;
+					}
+
+					$btn.prop('disabled', false).css('opacity', 1).html($btn.data('originHtml') || '保存');
+				}
+
 				// 提交事件
 				form.on('submit(filter-rule-save)', function(data) {
 					var forceHttpsOn = $("#id-form-rule").find("input[name='forceHttps']").prop('checked');
@@ -1429,7 +1442,10 @@
 					// 后端是整对象替换，开关必须显式带上
 					field.forceHttps = forceHttpsOn ? 'on' : 'off';
 
+					setSiteSaving(true);
+
 					$.post('/sites/save',  {rule: JSON.stringify(field)}, function(data) {
+						setSiteSaving(false);
 						if (data && data.code == 200) {
 							table.reloadData('id-table-rules');
 							layer.closeLast('page');
@@ -1444,7 +1460,10 @@
 							popup.failure(data.msg);
 							return false;
 						}
-					}, "json");
+					}, "json").fail(function() {
+						setSiteSaving(false);
+						popup.failure('请求失败，请重试');
+					});
 
 					return false; // 阻止默认 form 跳转
 				});
