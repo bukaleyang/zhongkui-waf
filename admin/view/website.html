@@ -656,19 +656,17 @@
 						.replace(/'/g, '&#39;');
 				}
 
-				// popup.success 固定只显示 1 秒，保存类提示看不清，这里给 2 秒
-				function showSuccess(msg) {
-					layer.msg(msg || '操作成功', {icon: 1, time: 2000});
-				}
-
-				// 校验失败时把 nginx 的原始报错展示出来，便于直接定位到具体行
+				// 站点高级配置保存失败
 				function showAdvError(msg, detail) {
-					var html = '<div style="padding: 12px 16px; line-height: 24px;">'
-						+ '<div style="color:#f56c6c; margin-bottom: 8px;">' + escapeHtml(msg || '配置校验失败') + '</div>';
+					var html = '<div style="padding:16px 18px;line-height:1.6;">'
+						+ '<div style="color:#c62828;">' + escapeHtml(msg || '保存失败，请检查配置后重试') + '</div>';
 
 					if (detail) {
-						html += '<pre style="max-height:300px; overflow:auto; background:#f7f7f7; padding:10px; font-size:12px; line-height:18px; white-space:pre-wrap; word-break:break-all;">'
-							+ escapeHtml(detail) + '</pre>';
+						html += '<details style="margin-top:12px;">'
+							+ '<summary style="cursor:pointer;color:#0b5fa5;">查看技术详情</summary>'
+							+ '<pre style="max-height:260px;overflow:auto;background:#f7f7f7;padding:10px;'
+							+ 'margin-top:8px;font-size:12px;line-height:1.6;white-space:pre-wrap;'
+							+ 'word-break:break-word;">' + escapeHtml(detail) + '</pre></details>';
 					}
 
 					html += '</div>';
@@ -676,9 +674,15 @@
 					layer.open({
 						type: 1,
 						title: '保存失败',
+						closeBtn: 1,
 						shade: 0.6,
 						area: ['660px', 'auto'],
-						content: html
+						content: html,
+						success: function (layero) {
+							$(layero).attr('role', 'alert').attr('aria-live', 'assertive').attr('aria-atomic', 'true');
+							$(layero).find('.layui-layer-close').attr('aria-label', '关闭');
+							$(layero).find('summary, .layui-layer-close').first().focus();
+						}
 					});
 				}
 
@@ -818,7 +822,7 @@
 							if (advLayerIndex !== null) {
 								layer.close(advLayerIndex);
 							}
-							showSuccess(res.msg || '已保存');
+							popup.success(res.msg || '已保存');
 							return;
 						}
 
@@ -872,7 +876,7 @@
 								resizeSiteLayer();
 							}, 0);
 						} else {
-							popup.failure(res.msg);
+							popup.failure(res.msg || '读取证书列表失败，请重试');
 						}
 					}, "json");
 				}
@@ -1066,7 +1070,7 @@
 
 						if (res && res.code == 200) {
 							$elem.attr('data-current', mode);
-							showSuccess(mode === 'off' ? '该站点防护已关闭' : '防护模式已更新');
+							popup.success(mode === 'off' ? '该站点防护已关闭' : '防护模式已更新');
 							table.reloadData('id-table-rules');
 							return;
 						}
@@ -1127,7 +1131,7 @@
 						$elem.data('saving', false);
 
 						if (res && res.code == 200) {
-							showSuccess('已更新');
+							popup.success('已更新');
 							table.reloadData('id-table-rules');
 							return;
 						}
@@ -1262,7 +1266,7 @@
 									}
 									return true;
 								} else {
-									popup.failure(resData.msg);
+									popup.failure(resData.msg || '删除失败，请重试');
 									return false;
 								}
 							}, "json");
@@ -1453,11 +1457,11 @@
 							if (data.msg) {
 								popup.warning(data.msg);
 							} else {
-								showSuccess("已保存");
+								popup.success("已保存");
 							}
 							return true;
 						} else {
-							popup.failure(data.msg);
+							popup.failure(data.msg || '保存失败，请重试');
 							return false;
 						}
 					}, "json").fail(function() {
