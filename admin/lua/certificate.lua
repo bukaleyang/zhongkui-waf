@@ -8,7 +8,6 @@ local user = require "user"
 local request = require "request"
 local rule_utils = require "lib.rule_utils"
 local site_config = require "lib.site_config"
-local x509 = require "lib.x509"
 local acme = require "lib.acme"
 
 local pairs = pairs
@@ -26,7 +25,7 @@ local lower = string.lower
 local sort = table.sort
 local get_upload_files = request.get_upload_files
 local read_file_to_string = file_utils.read_file_to_string
-local write_string_to_file = file_utils.write_string_to_file
+local write_string_to_file_atomic = file_utils.write_string_to_file_atomic
 local remove_file = file_utils.remove_file
 local is_file_exists = file_utils.is_file_exists
 
@@ -37,12 +36,82 @@ local _M = {}
 
 local CERTIFICATE_PATH = config.CONF_PATH .. "/certificate.json"
 local WEBSITES_PATH = config.CONF_PATH .. "/website.json"
+local SITES_CONF_PATH = config.ZHONGKUI_PATH .. "/admin/conf/sites.conf"
 local CERTS_PATH = (gsub(config.ZHONGKUI_PATH .. "/admin/ssl-certs/", "\\", "/"))
 
 local CERT_EXTS = {pem = true, crt = true}
 local KEY_EXTS = {key = true}
 
 local CERT_EXPIRING_DAYS = 30
+local MAX_UPLOAD_FILE_SIZE = 512 * 1024
+
+-- 与 website.lua 共用同一把站点配置锁，避免证书保存与站点保存并发覆盖 sites.conf
+local CONFIG_LOCK_KEY = "site:config"
+local CONFIG_LOCK_TTL = 60
+local lock_counter = 0
+
+local function acquire_config_lock()
+    local dict = ngx.shared.dict_locks
+    if not dict then
+        return nil, true
+    end
+
+    lock_counter = lock_counter + 1
+    local pid = (ngx.worker and ngx.worker.pid and ngx.worker.pid()) or 0
+    local token = tostring(pid) .. ":" .. tostring(ngx.now()) .. ":" .. tostring(lock_counter)
+    local ok = dict:add(CONFIG_LOCK_KEY, token, CONFIG_LOCK_TTL)
+    if ok ~= true then
+        return nil, false
+    end
+
+    return token, false
+end
+
+local function release_config_lock(token)
+    local dict = ngx.shared.dict_locks
+    if dict and token and dict:get(CONFIG_LOCK_KEY) == token then
+        dict:delete(CONFIG_LOCK_KEY)
+    end
+end
+
+local function restore_file_content(path, content)
+    if content == nil then
+        remove_file(path)
+        return true
+    end
+
+    local ok, err = write_string_to_file_atomic(path, content)
+    if not ok then
+        ngx.log(ngx.ERR, "failed to restore ", path, ": ", tostring(err))
+    end
+    return ok
+end
+
+-- 重新解析磁盘上的证书和私钥，确认文件可读、证书有效且二者匹配
+local function verify_certificate_files(cert_path, key_path)
+    if not cert_path or not key_path
+        or not is_file_exists(cert_path) or not is_file_exists(key_path) then
+        return nil, "missing_files"
+    end
+
+    local cert_pem = read_file_to_string(cert_path, true)
+    local key_pem = read_file_to_string(key_path, true)
+    if not cert_pem or cert_pem == "" or not key_pem or key_pem == "" then
+        return nil, "invalid_files"
+    end
+
+    local info = acme.parse_cert(cert_pem)
+    if not info then
+        return nil, "invalid_certificate"
+    end
+
+    local key_ok = acme.check_private_key(cert_pem, key_pem)
+    if not key_ok then
+        return nil, "key_mismatch"
+    end
+
+    return info
+end
 
 -- 判断有效期字段是否为 YYYY-MM-DD
 local function is_date_string(value)
@@ -91,36 +160,41 @@ local function get_expiring_days()
     return CERT_EXPIRING_DAYS
 end
 
--- 返回证书状态、剩余天数和不可用原因
+-- 返回证书状态、剩余天数、不可用原因和实际解析出的证书信息
 local function certificate_state(record, today, expiring_days)
     expiring_days = tonumber(expiring_days) or CERT_EXPIRING_DAYS
+    local meta_expiration = record and record.expirationDate
+    local meta_days = is_date_string(meta_expiration) and certificate_days_left(meta_expiration) or nil
 
-    local expiration_date = record and record.expirationDate
+    local info, verify_err = verify_certificate_files(record and record.certPath, record and record.keyPath)
+    if not info then
+        return "invalid", meta_days, verify_err, nil
+    end
+
+    -- 以磁盘上实际证书为准：旧记录可能因历史时区处理导致元数据日期偏移
+    if record.serial ~= nil and tostring(record.serial) ~= tostring(info.serial) then
+        return "invalid", meta_days, "metadata_mismatch", info
+    end
+
+    local expiration_date = info.expirationDate
     if not is_date_string(expiration_date) then
-        return "invalid", nil, "invalid_date"
+        return "invalid", nil, "invalid_date", info
     end
 
     local days = certificate_days_left(expiration_date)
-    local effective_date = record.effectiveDate
+    local effective_date = info.effectiveDate
     if is_date_string(effective_date) and effective_date > today then
-        return "invalid", days, "not_effective"
+        return "invalid", days, "not_effective", info
     end
     if expiration_date < today then
-        return "expired", days, "expired"
-    end
-
-    local cert_path = record.certPath
-    local key_path = record.keyPath
-    if not cert_path or not key_path
-        or not is_file_exists(cert_path) or not is_file_exists(key_path) then
-        return "invalid", days, "missing_files"
+        return "expired", days, "expired", info
     end
 
     if days and floor(days) <= expiring_days then
-        return "expiring", days, nil
+        return "expiring", days, nil, info
     end
 
-    return "valid", days, nil
+    return "valid", days, nil, info
 end
 
 -- 列表默认排序：按“是否需要立即处理”分组，而不是单纯按到期日期
@@ -313,7 +387,6 @@ end
 function _M.do_request()
     local response = {code = 200, data = {}, msg = ""}
     local uri = ngx.var.uri
-    local reload = false
 
     if user.check_auth_token() == false then
         response.code = 401
@@ -337,7 +410,7 @@ function _M.do_request()
                 response = applied
             else
                 ngx.log(ngx.ERR, "ACME apply crashed: ", tostring(applied))
-                response = {code = 500, msg = "证书申请失败: " .. tostring(applied)}
+                response = {code = 500, msg = "证书申请失败，请稍后重试"}
             end
         end
     elseif uri == "/common/certificate/acme/renew" then
@@ -350,7 +423,7 @@ function _M.do_request()
             response = renewed
         else
             ngx.log(ngx.ERR, "ACME renew crashed: ", tostring(renewed))
-            response = {code = 500, msg = "证书续期失败: " .. tostring(renewed)}
+            response = {code = 500, msg = "证书续期失败，请稍后重试"}
         end
     elseif uri == "/common/certificate/list" then
         -- 查询证书列表：风险优先（过期/不可用/即将到期在前），同组按到期日升序
@@ -365,7 +438,15 @@ function _M.do_request()
 
             for _, r in pairs(response.data) do
                 if type(r) == "table" then
-                    local status, days, reason = certificate_state(r, today, expiring_days)
+                    local status, days, reason, info = certificate_state(r, today, expiring_days)
+                    if info then
+                        if is_date_string(info.effectiveDate) then
+                            r.effectiveDate = info.effectiveDate
+                        end
+                        if is_date_string(info.expirationDate) then
+                            r.expirationDate = info.expirationDate
+                        end
+                    end
                     r.status = status
                     r.daysLeft = integer_days_left(days)
                     r.usable = status == "valid" or status == "expiring"
@@ -381,7 +462,8 @@ function _M.do_request()
         -- 修改或新增证书
         local rule_new = rule_utils.get_rule_from_request()
         if not rule_new then
-            response.code = 500
+            response.code = 400
+            response.msg = "请求参数错误，请刷新页面后重试"
             ngx.say(cjson_encode(response))
             return
         end
@@ -390,7 +472,8 @@ function _M.do_request()
         local privateKey = rule_new.privateKey
 
         if not publicKey or not privateKey then
-            response.code = 500
+            response.code = 400
+            response.msg = "请填写证书和私钥后再保存"
             ngx.say(cjson_encode(response))
             return
         end
@@ -404,7 +487,7 @@ function _M.do_request()
 
             if not old_cert then
                 response.code = 500
-                response.msg = "certificate not found"
+                response.msg = "证书不存在，请刷新页面后重试"
                 ngx.say(cjson_encode(response))
                 return
             end
@@ -419,10 +502,21 @@ function _M.do_request()
         end
 
         -- 解析证书
-        local cert, cert_err = x509.parse(publicKey)
+        local cert, cert_err = acme.parse_cert(publicKey)
         if not cert then
+            ngx.log(ngx.ERR, "certificate parsing failed: ", tostring(cert_err))
             response.code = 500
-            response.msg = "certificate parsing failed: " .. (cert_err or "invalid certificate")
+            response.msg = "证书格式不正确，请检查后重新上传"
+            ngx.say(cjson_encode(response))
+            return
+        end
+
+        -- 私钥必须可解析且与证书匹配，避免写入错配密钥
+        local key_ok, key_err = acme.check_private_key(publicKey, privateKey)
+        if not key_ok then
+            ngx.log(ngx.ERR, "certificate key check failed: ", tostring(key_err))
+            response.code = 500
+            response.msg = "私钥无效或与证书不匹配，请重新上传私钥"
             ngx.say(cjson_encode(response))
             return
         end
@@ -441,76 +535,161 @@ function _M.do_request()
             ext = ".pem"
         end
 
-        -- 同域名修改复用原文件路径，避免产生孤儿文件
-        local reuse = old_cert ~= nil
-            and old_cert.domainName == domainName
-            and is_safe_path(old_cert.certPath, CERT_EXTS)
-            and is_safe_path(old_cert.keyPath, KEY_EXTS)
-            and is_file_exists(old_cert.certPath)
-            and is_file_exists(old_cert.keyPath)
-
-        local certPath, keyPath
-
-        if reuse then
-            certPath = old_cert.certPath
-            keyPath = old_cert.keyPath
+        -- 证书写盘、站点配置生成、nginx 校验与重载必须串行完成，失败时整体回滚
+        local lock_token, lock_unavailable = acquire_config_lock()
+        if not lock_token and not lock_unavailable then
+            response.code = 409
+            response.msg = "正在应用其他配置变更，请稍后再试"
         else
-            local fileName = CERTS_PATH .. date("%Y%m%d%H%M%S") .. "_" .. safe_file_name(domainName)
-            certPath = fileName .. ext
-            keyPath = fileName .. ".key"
-        end
+            -- 同域名修改复用原文件路径，避免产生孤儿文件
+            local reuse = old_cert ~= nil
+                and old_cert.domainName == domainName
+                and is_safe_path(old_cert.certPath, CERT_EXTS)
+                and is_safe_path(old_cert.keyPath, KEY_EXTS)
+                and is_file_exists(old_cert.certPath)
+                and is_file_exists(old_cert.keyPath)
 
-        -- 保存证书和私钥文件
-        write_string_to_file(certPath, publicKey)
-        write_string_to_file(keyPath, privateKey)
+            local certPath, keyPath
 
-        if not is_file_exists(certPath) or not is_file_exists(keyPath) then
-            response.code = 500
-            response.msg = "failed to write certificate files"
-            ngx.say(cjson_encode(response))
-            return
-        end
-
-        rule_new.certPath = certPath
-        rule_new.keyPath = keyPath
-        rule_new.source = "manual"
-        rule_new.acme = nil
-        rule_new.autoRenew = nil
-
-        rule_new.publicKey = nil
-        rule_new.privateKey = nil
-        rule_new.file = nil
-
-        response = rule_utils.save_or_update_rule(CERTIFICATE_PATH, rule_new)
-
-        -- 确认配置已更新，再删除旧文件
-        local saved = rule_utils.get_rule(CERTIFICATE_PATH, rule_new.id).data
-
-        if not saved or saved.certPath ~= certPath then
-            response.code = 500
-            response.msg = "failed to save certificate"
-
-            if not reuse then
-                remove_file(certPath)
-                remove_file(keyPath)
+            if reuse then
+                certPath = old_cert.certPath
+                keyPath = old_cert.keyPath
+            else
+                local fileName = CERTS_PATH .. date("%Y%m%d%H%M%S") .. "_" .. safe_file_name(domainName)
+                certPath = fileName .. ext
+                keyPath = fileName .. ".key"
             end
-        else
-            if old_cert and not reuse then
-                if is_safe_path(old_cert.certPath, CERT_EXTS) then
-                    remove_file(old_cert.certPath)
-                end
 
-                if is_safe_path(old_cert.keyPath, KEY_EXTS) then
-                    remove_file(old_cert.keyPath)
+            -- 快照旧内容用于失败回滚
+            local old_cert_content, old_key_content
+            if reuse then
+                old_cert_content = read_file_to_string(certPath, true)
+                old_key_content = read_file_to_string(keyPath, true)
+            end
+            local old_certificate_json = read_file_to_string(CERTIFICATE_PATH, true)
+            local old_sites_conf = read_file_to_string(SITES_CONF_PATH, true)
+
+            local function rollback_files()
+                if reuse then
+                    restore_file_content(certPath, old_cert_content)
+                    restore_file_content(keyPath, old_key_content)
+                else
+                    remove_file(certPath)
+                    remove_file(keyPath)
                 end
             end
 
-            -- 证书文件可能刚恢复，重新生成站点配置并 reload
-            local generated, generate_err = site_config.generate()
-            if not generated then
-                ngx.log(ngx.ERR, "failed to generate site config after certificate change: ", tostring(generate_err))
+            local function rollback_all(reload_failed)
+                restore_file_content(CERTIFICATE_PATH, old_certificate_json)
+                rollback_files()
+
+                if old_sites_conf ~= nil then
+                    local ok, err = write_string_to_file_atomic(SITES_CONF_PATH, old_sites_conf)
+                    if not ok then
+                        ngx.log(ngx.ERR, "failed to restore ", SITES_CONF_PATH, ": ", tostring(err))
+                    end
+                else
+                    local generated, gen_err = site_config.generate()
+                    if not generated then
+                        ngx.log(ngx.ERR, "failed to regenerate sites.conf after rollback: ", tostring(gen_err))
+                    end
+                end
+
+                if reload_failed then
+                    local reloaded, reload_err = config.reload_config_file(true)
+                    if not reloaded then
+                        ngx.log(ngx.ERR, "failed to reload after rollback: ", tostring(reload_err))
+                    end
+                end
             end
-            reload = true
+
+            local function finish(resp)
+                release_config_lock(lock_token)
+                return resp
+            end
+
+            if reuse and (not old_cert_content or not old_key_content) then
+                response = finish({code = 500, msg = "读取原证书文件失败，请稍后重试"})
+            else
+                -- 原子写入并检查返回值，避免旧文件存在掩盖写失败
+                local written, write_err = write_string_to_file_atomic(certPath, publicKey)
+                if not written then
+                    ngx.log(ngx.ERR, "failed to write certificate file ", certPath, ": ", tostring(write_err))
+                    if reuse then
+                        restore_file_content(certPath, old_cert_content)
+                    end
+                    response = finish({code = 500, msg = "保存证书文件失败，请检查目录权限后重试"})
+                else
+                    local key_written, key_write_err = write_string_to_file_atomic(keyPath, privateKey)
+                    if not key_written then
+                        ngx.log(ngx.ERR, "failed to write private key file ", keyPath, ": ", tostring(key_write_err))
+                        if reuse then
+                            restore_file_content(certPath, old_cert_content)
+                        else
+                            remove_file(certPath)
+                        end
+                        response = finish({code = 500, msg = "保存私钥文件失败，请检查目录权限后重试"})
+                    else
+                        rule_new.certPath = certPath
+                        rule_new.keyPath = keyPath
+                        rule_new.source = "manual"
+                        rule_new.acme = nil
+                        rule_new.autoRenew = nil
+
+                        rule_new.publicKey = nil
+                        rule_new.privateKey = nil
+                        rule_new.file = nil
+
+                        local save_response = rule_utils.save_or_update_rule(CERTIFICATE_PATH, rule_new)
+
+                        -- 确认配置已更新
+                        local saved = rule_utils.get_rule(CERTIFICATE_PATH, rule_new.id).data
+
+                        if save_response.code ~= 200 or not saved or saved.certPath ~= certPath then
+                            restore_file_content(CERTIFICATE_PATH, old_certificate_json)
+                            rollback_files()
+                            response = finish({code = 500, msg = "保存证书信息失败，请稍后重试"})
+                        else
+                            -- 证书文件可能刚恢复，重新生成站点配置
+                            local generated, generate_err = site_config.generate()
+                            if not generated then
+                                ngx.log(ngx.ERR, "failed to generate site config after certificate change: ", tostring(generate_err))
+                                rollback_all(false)
+                                response = finish({code = 500, msg = "站点配置生成失败，已恢复原配置，请稍后重试"})
+                            else
+                                local passed, detail = config.test_nginx_config_detail()
+                                if not passed then
+                                    rollback_all(false)
+                                    response = finish({code = 500, msg = "配置校验未通过，已恢复原配置", detail = detail})
+                                else
+                                    -- 已经做过 -t，跳过 reload_config_file() 内部重复校验
+                                    local reloaded, reload_err = config.reload_config_file(true)
+                                    if not reloaded then
+                                        ngx.log(ngx.ERR, "failed to reload nginx after certificate change: ", tostring(reload_err))
+                                        rollback_all(true)
+                                        response = finish({code = 500, msg = "配置生效失败，已恢复原配置"})
+                                    else
+                                        -- 全部成功后再删除旧文件，避免失败后旧配置引用已删除的证书
+                                        if old_cert and not reuse then
+                                            if is_safe_path(old_cert.certPath, CERT_EXTS) then
+                                                remove_file(old_cert.certPath)
+                                            end
+
+                                            if is_safe_path(old_cert.keyPath, KEY_EXTS) then
+                                                remove_file(old_cert.keyPath)
+                                            end
+                                        end
+
+                                        response = finish(site_config.append_warnings(save_response))
+                                        response.code = 200
+                                        response.msg = response.msg or ""
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
         end
     elseif uri == "/common/certificate/remove" then
         -- 删除证书
@@ -523,14 +702,14 @@ function _M.do_request()
 
         if not cert then
             response.code = 500
-            response.msg = "crt not exists"
+            response.msg = "证书不存在，请刷新页面后重试"
         else
             local site = get_cert_site(cert.id)
 
             if site then
                 -- 证书仍被启用 SSL 的站点引用，拒绝删除
                 response.code = 500
-                response.msg = "该证书正被站点 [" .. site .. "] 使用，请先解绑"
+                response.msg = "该证书正被站点“" .. site .. "”使用，请先解除绑定"
             else
                 response = rule_utils.delete_rule(CERTIFICATE_PATH)
 
@@ -561,18 +740,67 @@ function _M.do_request()
             end
         end
     elseif uri == "/common/certificate/readfile" then
-        -- 读取证书或私钥文件中的内容
-
+        -- 读取证书或私钥文件中的内容：后端校验用途、扩展名、大小和 PEM 内容
+        local args = ngx.req.get_uri_args() or {}
+        local upload_type = args.type
         local files, err = get_upload_files()
-        if files then
-            local file = files["file"]
-            if file then
-                response.data = file.content
-            end
-        else
+        if not files then
             response.code = 500
-            response.msg = err
-            ngx.log(ngx.ERR, err)
+            response.msg = "上传请求无效，请刷新页面后重试"
+            ngx.log(ngx.ERR, "failed to read upload files: ", tostring(err))
+        else
+            local file = files["file"]
+            local content = file and file.content
+            local ext = file and lower(file.ext or "") or ""
+
+            if type(content) ~= "string" or content == "" then
+                response.code = 400
+                response.msg = "没有读取到文件，请重新选择"
+            elseif #content > MAX_UPLOAD_FILE_SIZE then
+                response.code = 400
+                response.msg = "文件大小超过 512KB，请压缩后重试"
+            elseif content:find("\0", 1, true) then
+                response.code = 400
+                response.msg = "文件内容异常，请重新选择"
+            elseif upload_type == "cert" then
+                if ext ~= ".crt" and ext ~= ".pem" then
+                    response.code = 400
+                    response.msg = "请选择 .crt 或 .pem 格式的证书文件"
+                elseif not content:find("-----BEGIN CERTIFICATE-----", 1, true)
+                    or not content:find("-----END CERTIFICATE-----", 1, true) then
+                    response.code = 400
+                    response.msg = "证书文件内容不完整，请重新选择"
+                else
+                    local info = acme.parse_cert(content)
+                    if not info then
+                        response.code = 400
+                        response.msg = "无法识别该证书文件，请确认文件是否正确"
+                    else
+                        response.data = content
+                    end
+                end
+            elseif upload_type == "key" then
+                if ext ~= ".key" then
+                    response.code = 400
+                    response.msg = "请选择 .key 格式的私钥文件"
+                elseif not content:find("-----BEGIN ", 1, true)
+                    or not content:find("PRIVATE KEY-----", 1, true)
+                    or not content:find("-----END ", 1, true) then
+                    response.code = 400
+                    response.msg = "私钥文件内容不完整，请重新选择"
+                else
+                    local key_ok = acme.validate_private_key(content)
+                    if not key_ok then
+                        response.code = 400
+                        response.msg = "无法识别该私钥文件，请确认文件是否正确"
+                    else
+                        response.data = content
+                    end
+                end
+            else
+                response.code = 400
+                response.msg = "上传失败，请刷新页面后重试"
+            end
         end
     elseif uri == "/common/certificate/listcerts" then
         local json = read_file_to_string(CERTIFICATE_PATH)
@@ -589,7 +817,7 @@ function _M.do_request()
                 local expiring_days = get_expiring_days()
 
                 for _, r in pairs(rules) do
-                    local status, days, reason = certificate_state(r, today, expiring_days)
+                    local status, days, reason, info = certificate_state(r, today, expiring_days)
                     local usable = status == "valid" or status == "expiring"
                     local is_current = keep_id ~= nil and tonumber(r.id) == keep_id
 
@@ -599,8 +827,8 @@ function _M.do_request()
                             certName = (r.domainName or "") .. "(" .. (r.issuerName or "") .. ")",
                             domainName = r.domainName,
                             issuerName = r.issuerName,
-                            expirationDate = r.expirationDate,
-                            effectiveDate = r.effectiveDate,
+                            expirationDate = (info and info.expirationDate) or r.expirationDate,
+                            effectiveDate = (info and info.effectiveDate) or r.effectiveDate,
                             source = r.source,
                             daysLeft = integer_days_left(days),
                             status = status,
@@ -620,14 +848,6 @@ function _M.do_request()
     end
 
     ngx.say(cjson_encode(response))
-
-    -- 证书文件内容变化后重载 nginx
-    if response.code == 200 and reload == true then
-        local reloaded, reload_err = config.reload_config_file()
-        if not reloaded then
-            ngx.log(ngx.ERR, "failed to reload nginx after certificate change: ", tostring(reload_err))
-        end
-    end
 end
 
 _M.do_request()

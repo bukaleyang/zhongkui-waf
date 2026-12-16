@@ -8,7 +8,8 @@ local config = require "config"
 local file_utils = require "file_utils"
 local rule_utils = require "lib.rule_utils"
 local site_config = require "lib.site_config"
-local x509 = require "lib.x509"
+local x509 = require "resty.openssl.x509"
+local pkey = require "resty.openssl.pkey"
 local ffi = require "ffi"
 
 local pairs = pairs
@@ -1070,6 +1071,189 @@ local function run_lego(args)
     return code or 1, output
 end
 
+-- 返回证书的全部 DNS SAN（保持证书中的顺序并去重）
+local function get_dns_sans(cert)
+    local names = {}
+    local seen = {}
+
+    local ok, alt_names = pcall(cert.get_subject_alt_name, cert)
+    if not ok or not alt_names then
+        return names
+    end
+
+    pcall(function()
+        for typ, value in pairs(alt_names) do
+            if typ == "DNS" and type(value) == "string" and value ~= "" then
+                local key = lower(value)
+                if not seen[key] then
+                    seen[key] = true
+                    insert(names, value)
+                end
+            end
+        end
+    end)
+
+    return names
+end
+
+-- 解析 PEM 证书（全链只取第一张），返回证书信息。
+-- 显式指定 fmt="PEM"：默认 "*" 会连 DER 一起接受，而上传/落盘流程只支持 PEM。
+local function parse_cert(pem)
+    if type(pem) ~= "string" or pem == "" then
+        return nil, "certificate is empty"
+    end
+
+    local cert, err = x509.new(pem, "PEM")
+    if not cert then
+        return nil, err or "invalid certificate"
+    end
+
+    local subject = cert:get_subject_name()
+    local function name_value(name, nid)
+        local obj = name and name:find(nid)
+        return obj and obj.blob
+    end
+
+    -- 优先取 SAN 的第一个 DNS，CN 仅作兜底
+    local dns_names = get_dns_sans(cert)
+    local domain_name = dns_names[1] or name_value(subject, "CN")
+
+    local serial = cert:get_serial_number()
+    local not_before = cert:get_not_before()
+    local not_after = cert:get_not_after()
+    local issuer = cert:get_issuer_name()
+
+    return {
+        serial = serial and serial:to_dec(),
+        -- 证书有效期是 UTC，必须用 ! 前缀输出，避免本地时区导致日期偏移
+        effectiveDate = not_before and date("!%Y-%m-%d", not_before),
+        expirationDate = not_after and date("!%Y-%m-%d", not_after),
+        domainName = domain_name,
+        dnsNames = dns_names,
+        issuerName = name_value(issuer, "CN"),
+        issuerOrgName = name_value(issuer, "O"),
+    }
+end
+
+local function normalize_domain_name(name)
+    if type(name) ~= "string" then
+        return ""
+    end
+
+    name = lower(trim(name))
+    return (gsub(name, "%.+$", ""))
+end
+
+-- 按 RFC 6125 做单层通配符匹配：*.example.com 只匹配 foo.example.com
+local function san_covers_domain(san, domain)
+    san = normalize_domain_name(san)
+    domain = normalize_domain_name(domain)
+    if san == "" or domain == "" then
+        return false
+    end
+    if san == domain then
+        return true
+    end
+
+    if sub(san, 1, 2) ~= "*." then
+        return false
+    end
+
+    local suffix = sub(san, 2)
+    if #domain <= #suffix or sub(domain, -#suffix) ~= suffix then
+        return false
+    end
+
+    local label = sub(domain, 1, #domain - #suffix)
+    return label ~= "" and not find(label, ".", 1, true)
+end
+
+-- 判断证书是否覆盖指定域名；没有 DNS SAN 时按 CN 兜底
+local function certificate_covers_domain(info, domain)
+    if type(info) ~= "table" then
+        return false
+    end
+
+    local names = info.dnsNames
+    if type(names) ~= "table" or #names == 0 then
+        names = info.domainName and { info.domainName } or {}
+    end
+
+    for _, san in ipairs(names) do
+        if san_covers_domain(san, domain) then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- 返回第一个未被证书覆盖的站点域名，全部覆盖返回 nil
+local function find_uncovered_server_name(info, server_names)
+    if type(server_names) ~= "table" then
+        return nil
+    end
+
+    for _, name in ipairs(server_names) do
+        if not certificate_covers_domain(info, name) then
+            return name
+        end
+    end
+
+    return nil
+end
+
+local function parse_private_key(key_pem)
+    if type(key_pem) ~= "string" or key_pem == "" then
+        return nil, "private key is empty"
+    end
+
+    local key, key_err = pkey.new(key_pem, { format = "PEM" })
+    if not key then
+        return nil, "invalid private key: " .. (key_err or "")
+    end
+
+    if not key:is_private() then
+        return nil, "not a private key"
+    end
+
+    return key
+end
+
+local function validate_private_key(key_pem)
+    local key, key_err = parse_private_key(key_pem)
+    if not key then
+        return false, key_err
+    end
+    return true
+end
+
+-- 校验私钥可解析为 PEM 且与证书匹配
+local function check_private_key(cert_pem, key_pem)
+    local cert, err = x509.new(cert_pem, "PEM")
+    if not cert then
+        return false, "invalid certificate: " .. (err or "")
+    end
+
+    local key, key_err = parse_private_key(key_pem)
+    if not key then
+        return false, key_err
+    end
+
+    local ok, check_err = cert:check_private_key(key)
+    if not ok then
+        return false, "private key does not match certificate: " .. (check_err or "")
+    end
+
+    return true
+end
+
+_M.parse_cert = parse_cert
+_M.check_private_key = check_private_key
+_M.validate_private_key = validate_private_key
+_M.certificate_covers_domain = certificate_covers_domain
+_M.find_uncovered_server_name = find_uncovered_server_name
+
 local function read_lego_files(cert_name)
     local base = ACME_PATH .. "/certificates/" .. cert_name
     local cert_pem = read_file(base .. ".crt", true)
@@ -1083,7 +1267,7 @@ local function read_lego_files(cert_name)
 end
 
 local function import_record(record, cert_pem, key_pem, cert_name, domains, settings, auto_renew)
-    local info, err = x509.parse(cert_pem)
+    local info, err = parse_cert(cert_pem)
     if not info then
         return nil, "证书解析失败: " .. tostring(err)
     end
@@ -1362,7 +1546,7 @@ local function do_renew(record, settings, domains, force)
         return {code = 500, msg = read_err}
     end
 
-    local info = x509.parse(cert_pem)
+    local info = parse_cert(cert_pem)
     if info and info.serial and record.serial and info.serial == record.serial
         and not cert_files_missing(record) then
         if type(record.acme) ~= "table" then

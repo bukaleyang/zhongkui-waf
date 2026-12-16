@@ -207,7 +207,8 @@ function _M.write_string_to_file_atomic(file_path, str)
     end
 
     local temp_path = make_temp_path(file_path)
-    local file, err = io_open(temp_path, "w")
+    -- 二进制写入，避免 Windows 文本模式把 LF 转成 CRLF 导致 PEM/配置内容变化
+    local file, err = io_open(temp_path, "wb")
     if not file then
         log_error("Failed to open temp file ", temp_path, ": ", tostring(err))
         return nil, err
