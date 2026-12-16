@@ -174,7 +174,7 @@
 			{{# } else if(d.status === 'expired'){ }}
 			<span class="layui-badge" title="证书已过期">已过期</span>
 			{{# } else { }}
-			{{# var reasonText = d.stateReason === 'not_effective' ? '证书尚未生效' : (d.stateReason === 'missing_files' ? '证书或私钥文件缺失' : (d.stateReason === 'invalid_date' ? '有效期格式异常' : '证书不可用')); }}
+			{{# var reasonText = d.stateReason === 'not_effective' ? '证书尚未生效，请稍后再试' : (d.stateReason === 'missing_files' ? '证书或私钥文件不存在' : (d.stateReason === 'invalid_files' ? '证书或私钥文件无法读取' : (d.stateReason === 'invalid_certificate' ? '证书文件已损坏' : (d.stateReason === 'key_mismatch' ? '证书与私钥不匹配' : (d.stateReason === 'metadata_mismatch' ? '证书文件与记录不一致，请重新上传' : (d.stateReason === 'invalid_date' ? '证书有效期异常' : '证书不可用')))))); }}
 			<span class="layui-badge layui-bg-gray" title="{{ reasonText }}">不可用</span>
 			{{# } }}
 		</script>
@@ -223,11 +223,6 @@
 						layer.close(acmeLoading);
 						acmeLoading = null;
 					}
-				}
-
-				// popup.failure 默认只显示 1 秒，错误文案较长时看不清，这里延长到 3 秒
-				function showFailure(msg) {
-					layer.msg(msg || '操作失败', { icon: 2, time: 3000 });
 				}
 
 				// 续期提前天数以后台配置为准
@@ -372,7 +367,7 @@
 								$("#privateKey").val(res.data.privateKey);
 								return true;
 							} else {
-								popup.failure(res.msg);
+								popup.failure(res.msg || '操作失败，请重试');
 								return false;
 							}
 						}, "json");
@@ -410,13 +405,13 @@
 								table.reloadData('table_rule');
 								popup.success(res.msg || '已检查续期');
 							} else {
-								showFailure((res && res.msg) || '续期失败');
+								popup.failure((res && res.msg) || '续期失败');
 							}
 						}).fail(function (xhr, textStatus) {
 							if (textStatus === 'timeout') {
-								showFailure('续期超时，请稍后到证书列表确认结果');
+								popup.failure('续期超时，请稍后到证书列表确认结果');
 							} else {
-								showFailure('请求失败，请重试');
+								popup.failure('请求失败，请重试');
 							}
 						}).always(function () {
 							renewPending = false;
@@ -435,7 +430,7 @@
 									layer.close(index);
 									return true;
 								} else {
-									popup.failure(resData.msg);
+									popup.failure(resData.msg || '删除失败，请重试');
 									return false;
 								}
 							}, "json");
@@ -502,12 +497,12 @@
 							popup.success("已保存");
 							return true;
 						} else {
-							popup.failure(res.msg);
+							popup.failure(res.msg || '操作失败，请重试');
 							return false;
 						}
 					}, "json").fail(function () {
 						setFormSaving(false);
-						popup.failure('请求失败，请重试');
+						popup.failure('网络异常，请稍后重试');
 					});
 
 					return false; // 阻止默认 form 跳转
@@ -547,14 +542,14 @@
 							}
 							popup.success(res.msg || '证书申请成功');
 						} else {
-							showFailure((res && res.msg) || '证书申请失败');
+							popup.failure((res && res.msg) || '证书申请失败');
 						}
 					}).fail(function (xhr, textStatus) {
 						closeAcmeLoading();
 						if (textStatus === 'timeout') {
-							showFailure('申请超时，请稍后到证书列表确认结果');
+							popup.failure('申请超时，请稍后到证书列表确认结果');
 						} else {
-							showFailure('请求失败，请检查网络或查看 nginx 错误日志');
+							popup.failure('请求失败，请检查网络或查看 nginx 错误日志');
 						}
 					}).always(function () {
 						acmePending = false;
@@ -570,15 +565,15 @@
 					accept: 'file',
 					exts: 'crt|pem',
 					drag: true,
-					url: '/common/certificate/readfile',
+					url: '/common/certificate/readfile?type=cert',
 					text: {
-						"check-error": "证书文件应为.crt或.pem格式"
+						"check-error": "请选择 .crt 或 .pem 格式的证书文件"
 					},
 					done: function (res) {
 						if(res && res.code == 200) {
 							$("#publicKey").val(res.data);
 						} else {
-							popup.failure(res.msg);
+							popup.failure(res.msg || '操作失败，请重试');
 						}
 					},
 					error: function() {
@@ -592,15 +587,15 @@
 					accept: 'file',
 					exts: 'key',
 					drag: true,
-					url: '/common/certificate/readfile',
+					url: '/common/certificate/readfile?type=key',
 					text: {
-						"check-error": "私钥文件应为.key格式"
+						"check-error": "请选择 .key 格式的私钥文件"
 					},
 					done: function (res) {
 						if(res && res.code == 200) {
 							$("#privateKey").val(res.data);
 						} else {
-							popup.failure(res.msg);
+							popup.failure(res.msg || '操作失败，请重试');
 						}
 					},
 					error: function() {
