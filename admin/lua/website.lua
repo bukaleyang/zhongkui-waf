@@ -7,6 +7,7 @@ local user = require "user"
 local file = require "file_utils"
 local rule_utils = require "lib.rule_utils"
 local site_config = require "lib.site_config"
+local acme = require "lib.acme"
 
 local cjson_encode = cjson.encode
 local cjson_decode = cjson.decode
@@ -91,14 +92,23 @@ local function validate_site(rule)
         return '请至少配置一个域名'
     end
 
-    for _, name in ipairs(rule.serverNames) do
+    for i, name in ipairs(rule.serverNames) do
         if type(name) ~= 'string' or gsub(name, '%s+', '') == '' then
             return '域名不能为空'
         end
+
+        local normalized = site_config.normalize_server_name(name)
+        if not normalized then
+            return format('域名“%s”格式不正确，请检查后重试', tostring(name))
+        end
+        rule.serverNames[i] = normalized
     end
 
     if type(rule.upstream) ~= 'string' or not match(rule.upstream, '^https?://%S+$') then
         return '后端地址必须以 http:// 或 https:// 开头'
+    end
+    if not site_config.is_safe_upstream(rule.upstream) then
+        return '后端地址含有不支持的字符，请检查后重试'
     end
 
     local ports = rule.listenPorts
@@ -124,15 +134,40 @@ local function validate_site(rule)
 
         local isSSL = (item.ssl == 'on' or item.ssl == true)
         if isSSL and port == 80 then
-            return '80 端口由系统统一管理，不能启用 SSL'
+            return '80 端口不能启用 SSL，请更换端口'
         end
 
         hasSslPort = hasSslPort or isSSL
     end
 
     -- 证书不可用时生成阶段会跳过 HTTPS 端口，站点将完全不可访问
-    if hasSslPort and not site_config.is_cert_usable(rule.certId) then
-        return 'HTTPS 端口需要绑定可用证书，请重新选择证书'
+    if hasSslPort then
+        local cert = site_config.get_usable_cert(rule.certId)
+        if not cert then
+            return 'HTTPS 端口需要绑定可用证书，请重新选择证书'
+        end
+
+        local cert_pem = cert.certPath and read_file_to_string(cert.certPath, true)
+        local key_pem = cert.keyPath and read_file_to_string(cert.keyPath, true)
+        if not cert_pem or cert_pem == '' or not key_pem or key_pem == '' then
+            return '绑定证书文件无法读取，请重新选择证书'
+        end
+
+        local info = acme.parse_cert(cert_pem)
+        if not info then
+            return '证书文件无法识别，请重新选择证书'
+        end
+
+        local key_ok, key_err = acme.check_private_key(cert_pem, key_pem)
+        if not key_ok then
+            ngx.log(ngx.ERR, 'certificate key check failed for cert id ', tostring(rule.certId), ': ', tostring(key_err))
+            return '证书与私钥不匹配，请重新选择证书'
+        end
+
+        local uncovered = acme.find_uncovered_server_name(info, rule.serverNames)
+        if uncovered then
+            return format('证书不包含域名“%s”，请更换证书或修改域名', uncovered)
+        end
     end
 
     if (rule.forceHttps == 'on' or rule.forceHttps == true) and not hasSslPort then
@@ -192,18 +227,20 @@ end
 local function regenerate_and_reload()
     local generated, gen_err = site_config.generate()
     if not generated then
-        return false, '生成站点配置失败: ' .. tostring(gen_err), nil, false
+        ngx.log(ngx.ERR, 'failed to generate site config: ', tostring(gen_err))
+        return false, '站点配置生成失败，请稍后重试', nil, false
     end
 
     local passed, detail = config.test_nginx_config_detail()
     if not passed then
-        return false, 'nginx 配置校验失败', detail, false
+        return false, '配置校验未通过，已恢复原设置', detail, false
     end
 
     -- 已经做过 -t，跳过 reload_nginx() 内部的重复校验
     local reloaded, reload_err = config.reload_config_file(true)
     if not reloaded then
-        return false, 'nginx 重载失败: ' .. tostring(reload_err), nil, true
+        ngx.log(ngx.ERR, 'failed to reload nginx: ', tostring(reload_err))
+        return false, '配置生效失败，已恢复原设置', nil, true
     end
 
     return true
@@ -297,7 +334,7 @@ function _M.do_request()
         -- 跨站表单无法伪造 XHR 自动携带的请求头
         if ngx.var.http_x_requested_with ~= 'XMLHttpRequest' then
             response.code = 403
-            response.msg = '请求来源校验失败，请刷新页面后重试'
+            response.msg = '页面已过期，请刷新后重试'
             ngx.status = 403
             ngx.say(cjson_encode(response))
             return
@@ -311,7 +348,7 @@ function _M.do_request()
         lock_token, lock_unavailable = acquire_config_lock()
         if not lock_token and not lock_unavailable then
             response.code = 409
-            response.msg = '正在应用其他配置变更，请稍后再试'
+            response.msg = '正在保存其他配置，请稍后再试'
             ngx.say(cjson_encode(response))
             return
         end
@@ -325,12 +362,12 @@ function _M.do_request()
         end
     elseif uri == "/sites/save" then
         -- 修改或新增站点
-        old_sites_json = read_file_to_string(WEBSITES_PATH)
+        old_sites_json = read_file_to_string(WEBSITES_PATH, true)
         local newRule = rule_utils.get_rule_from_request()
 
         if not newRule then
             response.code = 400
-            response.msg = '参数错误'
+            response.msg = '请求参数错误，请刷新页面后重试'
         else
             -- 整对象替换：请求未携带 forceHttps 时沿用原值，避免开关被静默清空
             inherit_force_https(old_sites_json, newRule)
@@ -359,7 +396,7 @@ function _M.do_request()
         local args = get_post_args()
         local site_id = args and args['id']
 
-        old_sites_json = read_file_to_string(WEBSITES_PATH)
+        old_sites_json = read_file_to_string(WEBSITES_PATH, true)
         response = rule_utils.delete_rule(WEBSITES_PATH, site_id)
 
         if response.code == 200 then
@@ -379,7 +416,7 @@ function _M.do_request()
             response.data = {content = content}
         else
             response.code = 400
-            response.msg = err or '读取自定义配置失败'
+            response.msg = err or '读取配置失败，请稍后重试'
         end
     elseif uri == "/sites/custom/save" then
         -- 保存自定义片段（内部完成校验、回滚与重载）
@@ -397,7 +434,7 @@ function _M.do_request()
             if archive_id then
                 local archived = site_config.archive_site_fragment(archive_id)
                 if not archived then
-                    response.msg = '站点已删除，但自定义配置清理失败，请联系管理员检查文件权限'
+                    response.msg = '站点已删除，但清理自定义配置失败，请联系管理员处理'
                 end
             end
 

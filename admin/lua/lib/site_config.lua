@@ -16,6 +16,9 @@ local tonumber = tonumber
 local pcall = pcall
 local gsub = string.gsub
 local find = string.find
+local match = string.match
+local gmatch = string.gmatch
+local sub = string.sub
 local date = os.date
 local rename = os.rename
 local read_file_to_string = file.read_file_to_string
@@ -23,6 +26,59 @@ local write_string_to_file_atomic = file.write_string_to_file_atomic
 local cjson_decode = cjson.decode
 
 local _M = {}
+
+local function trim(value)
+    return (gsub(tostring(value or ''), '^%s*(.-)%s*$', '%1'))
+end
+
+-- server_name 会直接拼入 nginx 配置，只接受域名和单层通配符所需字符
+function _M.normalize_server_name(value)
+    if type(value) ~= 'string' then
+        return nil
+    end
+
+    local name = trim(value)
+    if name == '' or #name > 253 then
+        return nil
+    end
+
+    local host = name
+    if sub(host, 1, 2) == '*.' then
+        host = sub(host, 3)
+    elseif find(host, '*', 1, true) then
+        return nil
+    end
+
+    if host == '' or #host > 253 or sub(host, 1, 1) == '.' or sub(host, -1) == '.'
+        or find(host, '..', 1, true) then
+        return nil
+    end
+
+    for label in gmatch(host, '[^.]+') do
+        if #label > 63 or not match(label, '^[%w_][%w_%-]*$') or sub(label, -1) == '-' then
+            return nil
+        end
+    end
+
+    return name
+end
+
+-- proxy_pass 参数不允许空白、控制字符及 nginx 配置分隔符/变量符号
+function _M.is_safe_upstream(value)
+    if type(value) ~= 'string' or #value == 0 or #value > 2048 then
+        return false
+    end
+
+    if not match(value, '^https?://%S+$') then
+        return false
+    end
+
+    return find(value, '[%c;{}#\'"\\%$`]') == nil
+end
+
+local function is_safe_config_path(path)
+    return type(path) == 'string' and path ~= '' and find(path, '[%c%s;{}#\'"$]') == nil
+end
 
 -- 最近一次 generate() 产生的告警，调用方（面板保存/重载）可读取后提示运维
 local last_warnings = {}
@@ -150,13 +206,13 @@ local function get_site_cert(cert_id)
 
     local response = rule_utils.get_rule(CERTIFICATE_PATH, cert_id)
     local cert = response and response.data
-    if cert and cert.certPath and cert.keyPath
+    if cert and is_safe_config_path(cert.certPath) and is_safe_config_path(cert.keyPath)
         and file.is_file_exists(cert.certPath) and file.is_file_exists(cert.keyPath) then
         return cert
     end
 
     if cert then
-        ngx.log(ngx.ERR, "certificate files missing for cert id ", tostring(cert_id))
+        ngx.log(ngx.ERR, "certificate files missing or path invalid for cert id ", tostring(cert_id))
     end
 
     return nil
@@ -584,6 +640,22 @@ function _M.generate()
             local serverNames = site.serverNames
 
             if serverNames and nkeys(serverNames) > 0 then
+                -- 生成前再次校验，防止手工改 website.json 绕过保存接口注入 nginx 配置
+                local safeServerNames = {}
+                for _, name in ipairs(serverNames) do
+                    local normalized = _M.normalize_server_name(name)
+                    if not normalized then
+                        ngx.log(ngx.ERR, "site ", tostring(site.id), " has invalid server name")
+                        return nil, "站点域名格式不正确"
+                    end
+                    safeServerNames[#safeServerNames + 1] = normalized
+                end
+
+                if not _M.is_safe_upstream(site.upstream) then
+                    ngx.log(ngx.ERR, "site ", tostring(site.id), " has invalid upstream")
+                    return nil, "站点后端地址格式不正确"
+                end
+
                 -- 固定 include 要求文件必须存在，缺失时补模板，避免 nginx 启动失败
                 local _, ensure_err = ensure_fragment(site.id)
                 if ensure_err then
@@ -591,7 +663,7 @@ function _M.generate()
                     return nil, "站点自定义配置目录不可写"
                 end
 
-                local serverNameStr = concat(serverNames, ' ')
+                local serverNameStr = concat(safeServerNames, ' ')
                 local sslCertConfigStr = ''
                 local cert = nil
                 local challengeConfig = format(ACME_CHALLENGE_CONFIG, ACME_WEBROOT)
@@ -698,6 +770,11 @@ function _M.append_warnings(response)
     return response
 end
 
+-- 返回站点可绑定的证书记录（文件存在且路径可安全写入 nginx 配置）
+function _M.get_usable_cert(cert_id)
+    return get_site_cert(cert_id)
+end
+
 -- 站点绑定的证书是否可用（记录存在且证书文件在盘上），供保存校验使用
 function _M.is_cert_usable(cert_id)
     return get_site_cert(cert_id) ~= nil
@@ -761,12 +838,12 @@ function _M.save_site_fragment(site_id, content)
     end
 
     -- ensure 之后文件必然存在，读不到说明权限或占用异常，继续写会把旧内容丢掉
-    local old_content = read_file_to_string(path)
+    local old_content = read_file_to_string(path, true)
     if old_content == nil then
         ngx.log(ngx.ERR, "failed to read site fragment ", path)
         return {code = 500, msg = '读取现有自定义配置失败，请稍后重试'}
     end
-    local old_conf = read_file_to_string(SITES_CONF_PATH)
+    local old_conf = read_file_to_string(SITES_CONF_PATH, true)
 
     -- 空内容保留模板说明
     if gsub(content, '%s+', '') == '' then
@@ -799,14 +876,15 @@ function _M.save_site_fragment(site_id, content)
     local generated, gen_err = _M.generate()
     if not generated then
         rollback()
-        return {code = 500, msg = '生成站点配置失败: ' .. tostring(gen_err)}
+        ngx.log(ngx.ERR, "failed to generate site config: ", tostring(gen_err))
+        return {code = 500, msg = '站点配置生成失败，请稍后重试'}
     end
 
     local passed, detail = config.test_nginx_config_detail()
     if not passed then
         -- nginx 仍在运行旧配置，回滚文件即可，不需要 reload
         rollback()
-        return {code = 500, msg = '自定义配置未通过 nginx 校验，已回滚', detail = detail}
+        return {code = 500, msg = '配置内容有误，未通过校验，已恢复原配置', detail = detail}
     end
 
     -- 已经做过 -t，这里跳过 reload_nginx() 内部的重复校验
@@ -815,9 +893,9 @@ function _M.save_site_fragment(site_id, content)
         rollback()
         -- reload 失败时运行态不确定，恢复文件后再尝试一次重载
         local restored, restored_err = config.reload_config_file(true)
-        local msg = 'nginx 重载失败，已回滚'
+        local msg = '配置生效失败，已恢复原配置'
         if not restored then
-            msg = 'nginx 重载失败，已回滚文件，但恢复重载仍失败'
+            msg = '配置生效失败，已恢复原配置，但服务重载仍失败，请联系管理员'
             ngx.log(ngx.ERR, "failed to reload after rollback: ", tostring(restored_err))
         end
         return {code = 500, msg = msg, detail = tostring(reload_err)}
@@ -831,11 +909,12 @@ function _M.reload_site_config()
     -- generate() 会先写盘，校验失败时要把旧内容还原，避免磁盘上留下无法加载的配置。
     -- 注意：如果失败原因是片段文件本身，还原 sites.conf 也救不了重启，但至少不会让
     -- sites.conf 与运行中的配置不一致
-    local old_conf = read_file_to_string(SITES_CONF_PATH)
+    local old_conf = read_file_to_string(SITES_CONF_PATH, true)
 
     local generated, gen_err = _M.generate()
     if not generated then
-        return {code = 500, msg = '生成站点配置失败: ' .. tostring(gen_err)}
+        ngx.log(ngx.ERR, "failed to generate site config: ", tostring(gen_err))
+        return {code = 500, msg = '站点配置生成失败，请稍后重试'}
     end
 
     local passed, detail = config.test_nginx_config_detail()
@@ -847,12 +926,13 @@ function _M.reload_site_config()
             end
         end
 
-        return {code = 500, msg = 'nginx 配置校验失败', detail = detail}
+        return {code = 500, msg = '配置校验未通过，已恢复原设置', detail = detail}
     end
 
     local reloaded, reload_err = config.reload_config_file(true)
     if not reloaded then
-        return {code = 500, msg = 'nginx 重载失败', detail = tostring(reload_err)}
+        ngx.log(ngx.ERR, "failed to reload nginx: ", tostring(reload_err))
+        return {code = 500, msg = '配置生效失败，请稍后重试', detail = tostring(reload_err)}
     end
 
     return _M.append_warnings({code = 200, msg = '配置已重载'})
