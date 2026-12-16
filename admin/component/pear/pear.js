@@ -7,7 +7,7 @@ window.rootPath = (function (src) {
 
 layui.config({
 	base: rootPath + "module/",
-	version: "3.50.0"
+	version: "3.50.1"
 }).extend({
 	admin: "admin", 	         // 框架布局组件
 	common: "common",            // 公共方法封装
