@@ -6,12 +6,11 @@ local config = require "config"
 local file = require "file_utils"
 local ip_utils = require "ip_utils"
 local aes = require "lib.aes"
+local password_util = require "lib.password"
 
 local md5 = ngx.md5
-local upper = string.upper
 local sub = string.sub
 
-local random = math.random
 local get_system_config = config.get_system_config
 local read_file_to_string = file.read_file_to_string
 local write_string_to_file_atomic = file.write_string_to_file_atomic
@@ -25,27 +24,7 @@ local secret = get_system_config("secret")
 local _M = {}
 
 local PASSWORD_PATH = config.ZHONGKUI_PATH .. '/admin/admin/data/user.json'
-local SALT_LENGTH = 20
 local AUTH_TOKEN_EXPIRE_TIME = 1800
-
--- 生成指定长度的随机盐
-local function generate_salt(length)
-    local salt_chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-    local char_length = #salt_chars
-    local salt = ""
-
-    for i = 1, length do
-        local random_index = random(1, char_length)
-        salt = salt .. sub(salt_chars, random_index, random_index)
-    end
-
-    return salt
-end
-
--- 对密码进行加密
-local function encrypt_password(password, salt)
-    return upper(md5(md5(password .. salt)))
-end
 
 -- 去掉首尾空白
 local function trim(str)
@@ -197,13 +176,36 @@ function _M.do_request()
                     local uname = passwd_table.username
                     local upasswd = passwd_table.password
                     local salt = passwd_table.salt
-                    local passwd = encrypt_password(password, salt)
 
-                    if username ~= uname or upasswd ~= passwd then
+                    local ok, needs_rehash, verify_err
+                    if username == uname then
+                        ok, needs_rehash, verify_err = password_util.verify(password, upasswd, salt)
+                    end
+
+                    if username ~= uname or not ok then
                         response.code = 201
                         response.msg = '用户名或密码错误'
                         ngx.log(ngx.ERR, 'waf user login failed,wrong username or password')
+                        if verify_err then
+                            ngx.log(ngx.ERR, 'waf user password verify failed: ', tostring(verify_err))
+                        end
                     else
+                        -- 旧 MD5 记录在登录成功后透明升级为 scrypt，并删除旧 salt 字段
+                        if needs_rehash then
+                            local new_hash, hash_err = password_util.hash(password)
+                            if new_hash then
+                                passwd_table.password = new_hash
+                                passwd_table.salt = nil
+                                local wrote, write_err =
+                                    write_string_to_file_atomic(PASSWORD_PATH, cjson_encode(passwd_table))
+                                if not wrote then
+                                    ngx.log(ngx.ERR, 'waf user password rehash save failed: ', tostring(write_err))
+                                end
+                            else
+                                ngx.log(ngx.ERR, 'waf user password rehash failed: ', tostring(hash_err))
+                            end
+                        end
+
                         _M.set_auth_token()
                         ngx.log(ngx.INFO, 'waf user login')
                     end
@@ -241,14 +243,13 @@ function _M.do_request()
                 response.msg = '读取账号信息失败'
             else
                 local passwd_table = cjson_decode(json)
-                local salt = passwd_table.salt
 
                 local password_ok, password_msg = check_new_password(newPassword, confirmPassword, username, currentPassword)
 
                 if currentPassword == '' then
                     response.code = 201
                     response.msg = '当前密码不能为空'
-                elseif encrypt_password(currentPassword, salt) ~= passwd_table.password then
+                elseif not password_util.verify(currentPassword, passwd_table.password, passwd_table.salt) then
                     response.code = 201
                     response.msg = '当前密码错误'
                 elseif not is_valid_username(username) then
@@ -263,21 +264,29 @@ function _M.do_request()
                 else
                     passwd_table.username = username
                     if newPassword ~= '' then
-                        local salt_new = generate_salt(SALT_LENGTH)
-                        passwd_table.salt = salt_new
-                        passwd_table.password = encrypt_password(newPassword, salt_new)
+                        local new_hash, hash_err = password_util.hash(newPassword)
+                        if not new_hash then
+                            response.code = 500
+                            response.msg = '生成密码哈希失败：' .. tostring(hash_err)
+                            ngx.log(ngx.ERR, 'waf user password hash failed: ', tostring(hash_err))
+                        else
+                            passwd_table.password = new_hash
+                            passwd_table.salt = nil
+                        end
                     end
 
-                    local ok, write_err = write_string_to_file_atomic(PASSWORD_PATH, cjson_encode(passwd_table))
-                    if ok then
-                        -- 账号或密码变更后强制重新登录
-                        _M.clear_auth_token()
-                        response.msg = '账号信息已更新，请重新登录'
-                        ngx.log(ngx.INFO, 'waf user account updated')
-                    else
-                        response.code = 500
-                        response.msg = '保存失败：' .. tostring(write_err)
-                        ngx.log(ngx.ERR, 'waf user account update failed: ', tostring(write_err))
+                    if response.code == 200 then
+                        local wrote, write_err = write_string_to_file_atomic(PASSWORD_PATH, cjson_encode(passwd_table))
+                        if wrote then
+                            -- 账号或密码变更后强制重新登录
+                            _M.clear_auth_token()
+                            response.msg = '账号信息已更新，请重新登录'
+                            ngx.log(ngx.INFO, 'waf user account updated')
+                        else
+                            response.code = 500
+                            response.msg = '保存失败：' .. tostring(write_err)
+                            ngx.log(ngx.ERR, 'waf user account update failed: ', tostring(write_err))
+                        end
                     end
                 end
             end
@@ -302,21 +311,28 @@ function _M.do_request()
                 local json = read_file_to_string(PASSWORD_PATH)
                 if json then
                     local passwd_table = cjson_decode(json)
-                    local upasswd = passwd_table.password
-                    local salt = passwd_table.salt
-                    local passwd = encrypt_password(oldPassword, salt)
 
-                    if upasswd == passwd then
+                    if password_util.verify(oldPassword, passwd_table.password, passwd_table.salt) then
                         local password_ok, password_msg = check_new_password(newPassword, newPassword, passwd_table.username, oldPassword)
                         if not password_ok then
                             response.code = 201
                             response.msg = password_msg
                         else
-                            local salt_new = generate_salt(SALT_LENGTH)
-                            local newPasswordStr = encrypt_password(newPassword, salt_new)
-                            passwd_table.salt = salt_new
-                            passwd_table.password = newPasswordStr
-                            write_string_to_file_atomic(PASSWORD_PATH, cjson_encode(passwd_table))
+                            local new_hash, hash_err = password_util.hash(newPassword)
+                            if not new_hash then
+                                response.code = 500
+                                response.msg = '生成密码哈希失败：' .. tostring(hash_err)
+                                ngx.log(ngx.ERR, 'waf user password hash failed: ', tostring(hash_err))
+                            else
+                                passwd_table.password = new_hash
+                                passwd_table.salt = nil
+                                local wrote, write_err = write_string_to_file_atomic(PASSWORD_PATH, cjson_encode(passwd_table))
+                                if not wrote then
+                                    response.code = 500
+                                    response.msg = '保存失败：' .. tostring(write_err)
+                                    ngx.log(ngx.ERR, 'waf user password update failed: ', tostring(write_err))
+                                end
+                            end
                         end
                     else
                         response.code = 201

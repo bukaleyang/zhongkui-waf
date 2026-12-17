@@ -1,5 +1,1 @@
-{
-    "username": "admin",
-    "password": "133F21A9ACCE9D8F36A302F9140F3EAD",
-    "salt": "XRKUfOvTAJhd8Rk8rvDQ"
-}
+{"username":"admin","password":"scrypt$N=131072,r=8,p=1$XReJFk7wqEJkVMc1Wj8VVw==$1\/R2K1Ex9NgLCSUL\/vL5\/7MTa+pn+5HOGEmkC5R+PuU="}
