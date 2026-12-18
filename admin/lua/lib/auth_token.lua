@@ -49,7 +49,15 @@ local function base64url_decode(s)
     elseif rem > 0 then
         b = b .. rep("=", 4 - rem)
     end
-    return decode_base64(b)
+    local decoded = decode_base64(b)
+    if not decoded then
+        return nil
+    end
+    -- 拒绝非规范 base64url 编码（末字符填充位非 0），避免同一签名被改写出多个等价 token
+    if base64url_encode(decoded) ~= s then
+        return nil
+    end
+    return decoded
 end
 
 -- 常量时间比较，避免按字节提前返回

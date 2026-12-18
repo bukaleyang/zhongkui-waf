@@ -7,8 +7,10 @@ local file = require "file_utils"
 local ip_utils = require "ip_utils"
 local password_util = require "lib.password"
 local auth_token = require "lib.auth_token"
+local login_limit = require "lib.login_limit"
 local rand = require "resty.openssl.rand"
 local str = require "resty.string"
+local stringutf8 = require "stringutf8"
 
 local md5 = ngx.md5
 local tonumber = tonumber
@@ -22,6 +24,7 @@ local get_client_ip = ip_utils.get_client_ip
 
 local cjson_decode = cjson.decode
 local cjson_encode = cjson.encode
+local trim = stringutf8.trim
 
 local secret = get_system_config("secret")
 local signing_key, signing_key_err = auth_token.derive_key(secret)
@@ -36,11 +39,6 @@ local AUTH_TOKEN_EXPIRE_TIME = 1800
 local USER_LOCK_KEY = 'user:data'
 local USER_LOCK_TTL = 10
 local lock_counter = 0
-
--- 去掉首尾空白
-local function trim(str)
-    return (str:gsub("^%s+", ""):gsub("%s+$", ""))
-end
 
 -- 取表单字符串参数，重复参数等异常情况按空值处理
 local function arg_string(args, key)
@@ -285,9 +283,44 @@ function _M.set_auth_token(token_version)
     return true
 end
 
--- 清除浏览器 cookie: authtoken
+-- 清除浏览器 cookie: waf_authtoken
 function _M.clear_auth_token()
     ngx.header['Set-Cookie'] = { 'waf_authtoken=; path=/; HttpOnly; SameSite=Lax; Expires=Thu, 01-Jan-1970 00:00:00 GMT' }
+end
+
+-- 登录限流响应：HTTP 429 + Retry-After，前端通过 .fail 读取 JSON
+local function reject_too_many(response, retry_after, reason, ip)
+    retry_after = math.floor(tonumber(retry_after) or 1)
+    if retry_after < 1 then
+        retry_after = 1
+    end
+
+    response.code = 429
+    response.msg = string.format('尝试次数过多，请 %d 秒后重试', retry_after)
+    ngx.status = 429
+    ngx.header['Content-Type'] = 'application/json; charset=utf-8'
+    ngx.header['Retry-After'] = tostring(retry_after)
+    ngx.log(ngx.WARN, 'waf user login limited: reason=', tostring(reason),
+        ' ip=', tostring(ip), ' retry_after=', retry_after)
+    ngx.say(cjson_encode(response))
+    ngx.exit(429)
+end
+
+-- 在 scrypt 全局单飞锁内执行密码校验/哈希：
+-- 返回 nil, retry_after, reason 表示锁忙；
+-- 返回 false, err 表示执行异常；
+-- 返回 true, result1, result2, result3 表示正常返回。
+local function call_with_scrypt_slot(fn, ...)
+    local slot, retry_after, reason = login_limit.acquire_verify_slot()
+    if not slot then
+        return nil, retry_after, reason
+    end
+    local ok, r1, r2, r3 = pcall(fn, ...)
+    login_limit.release_verify_slot(slot)
+    if not ok then
+        return false, r1
+    end
+    return true, r1, r2, r3
 end
 
 function _M.do_request()
@@ -309,19 +342,44 @@ function _M.do_request()
         current_user = passwd_table
     end
 
+    -- 登录限流阈值（见 lib/login_limit.lua 常量）：
+    -- 单 IP 请求 10 次/60 秒；单 IP 失败 5 次/10 分钟封禁 15 分钟；
+    -- 同一账号跨 IP 失败 20 次/10 分钟冷却 60 秒；scrypt 全局并发 1。
     if uri == "/user/login" then
+        local ip = get_client_ip()
+
+        local ip_allowed, ip_retry, ip_reason = login_limit.check_ip(ip)
+        if not ip_allowed then
+            reject_too_many(response, ip_retry, ip_reason, ip)
+            return
+        end
+
+        local req_allowed, req_retry, req_reason = login_limit.hit_request(ip)
+        if not req_allowed then
+            reject_too_many(response, req_retry, req_reason, ip)
+            return
+        end
+
         ngx.req.read_body()
         local args, err = ngx.req.get_post_args()
 
         if args then
-            local username = args['username'] or ''
-            local password = args['password'] or ''
+            local username = arg_string(args, 'username')
+            local password = arg_string(args, 'password')
+
+            local account_allowed, account_retry, account_reason = login_limit.check_account(username)
+            if not account_allowed then
+                reject_too_many(response, account_retry, account_reason, ip)
+                return
+            end
 
             if username == '' then
+                login_limit.record_failure(ip, username)
                 response.code = 201
                 response.msg = '用户名或密码错误'
                 ngx.log(ngx.ERR, 'waf user login failed,empty username')
             elseif password == '' then
+                login_limit.record_failure(ip, username)
                 response.code = 201
                 response.msg = '用户名或密码错误'
                 ngx.log(ngx.ERR, 'waf user login failed,empty password')
@@ -335,12 +393,27 @@ function _M.do_request()
                     local upasswd = passwd_table.password
                     local salt = passwd_table.salt
 
-                    local ok, needs_rehash, verify_err
-                    if username == uname then
-                        ok, needs_rehash, verify_err = password_util.verify(password, upasswd, salt)
+                    -- 无论用户名是否匹配都执行一次校验，避免通过响应耗时枚举用户名；
+                    -- 同时通过单飞锁保证 scrypt 全局并发为 1。
+                    local needs_rehash, verify_err
+                    local called, verify_ok, verify_rehash, verify_error =
+                        call_with_scrypt_slot(password_util.verify, password, upasswd, salt)
+                    if called == nil then
+                        reject_too_many(response, verify_ok, verify_rehash, ip)
+                        return
+                    end
+
+                    local ok
+                    if called then
+                        ok, needs_rehash, verify_err = verify_ok, verify_rehash, verify_error
+                    else
+                        ok = false
+                        verify_err = verify_ok
+                        ngx.log(ngx.ERR, 'waf user password verify error: ', tostring(verify_ok))
                     end
 
                     if username ~= uname or not ok then
+                        login_limit.record_failure(ip, username, uname)
                         response.code = 201
                         response.msg = '用户名或密码错误'
                         ngx.log(ngx.ERR, 'waf user login failed,wrong username or password')
@@ -350,8 +423,14 @@ function _M.do_request()
                     else
                         -- 旧 MD5 记录在登录成功后透明升级为 scrypt，并删除旧 salt 字段
                         if needs_rehash then
-                            local new_hash, hash_err = password_util.hash(password)
-                            if not new_hash then
+                            local hash_called, new_hash, hash_err =
+                                call_with_scrypt_slot(password_util.hash, password)
+                            if hash_called == nil then
+                                ngx.log(ngx.WARN, 'waf user password rehash skipped: verify busy, retry_after=',
+                                    tostring(new_hash))
+                            elseif not hash_called then
+                                ngx.log(ngx.ERR, 'waf user password rehash failed: ', tostring(new_hash))
+                            elseif not new_hash then
                                 ngx.log(ngx.ERR, 'waf user password rehash failed: ', tostring(hash_err))
                             else
                                 local lock = acquire_user_lock()
@@ -383,13 +462,17 @@ function _M.do_request()
                         end
 
                         if not ok then
+                            login_limit.record_failure(ip, username, uname)
                             response.code = 201
                             response.msg = '用户名或密码错误'
-                        elseif _M.set_auth_token(passwd_table.token_version or 0) then
-                            ngx.log(ngx.INFO, 'waf user login')
                         else
-                            response.code = 500
-                            response.msg = '创建登录会话失败'
+                            login_limit.record_success(ip, uname)
+                            if _M.set_auth_token(passwd_table.token_version or 0) then
+                                ngx.log(ngx.INFO, 'waf user login')
+                            else
+                                response.code = 500
+                                response.msg = '创建登录会话失败'
+                            end
                         end
                     end
                 end
@@ -424,12 +507,30 @@ function _M.do_request()
                 local current_salt = passwd_table.salt
                 local current_version = tonumber(passwd_table.token_version) or 0
 
+                local current_ran, current_verified, current_extra
+                if currentPassword ~= '' then
+                    current_ran, current_verified, current_extra =
+                        call_with_scrypt_slot(password_util.verify, currentPassword, current_hash, current_salt)
+                end
+
                 if currentPassword == '' then
                     response.code = 201
                     response.msg = '当前密码不能为空'
-                elseif not password_util.verify(currentPassword, current_hash, current_salt) then
+                elseif current_ran == nil then
+                    response.code = 500
+                    response.msg = string.format('系统繁忙，请 %s 秒后重试', tostring(current_verified or 1))
+                    ngx.log(ngx.WARN, 'waf user scrypt busy: reason=', tostring(current_extra),
+                        ' retry_after=', tostring(current_verified))
+                elseif not current_ran then
+                    response.code = 500
+                    response.msg = '密码校验失败，请稍后重试'
+                    ngx.log(ngx.ERR, 'waf user current password verify error: ', tostring(current_verified))
+                elseif not current_verified then
                     response.code = 201
                     response.msg = '当前密码错误'
+                    if current_extra then
+                        ngx.log(ngx.ERR, 'waf user current password verify failed: ', tostring(current_extra))
+                    end
                 elseif not is_valid_username(username) then
                     response.code = 201
                     response.msg = '用户名需为 3-20 位字母、数字或下划线'
@@ -440,15 +541,22 @@ function _M.do_request()
                     response.code = 201
                     response.msg = '账号信息未发生变化'
                 else
-                    local new_hash, hash_err
+                    local hash_ran, new_hash, hash_err = true, nil, nil
                     if newPassword ~= '' then
-                        new_hash, hash_err = password_util.hash(newPassword)
+                        hash_ran, new_hash, hash_err =
+                            call_with_scrypt_slot(password_util.hash, newPassword)
                     end
 
-                    if newPassword ~= '' and not new_hash then
+                    if hash_ran == nil then
                         response.code = 500
-                        response.msg = '生成密码哈希失败：' .. tostring(hash_err)
-                        ngx.log(ngx.ERR, 'waf user password hash failed: ', tostring(hash_err))
+                        response.msg = string.format('系统繁忙，请 %s 秒后重试', tostring(new_hash or 1))
+                        ngx.log(ngx.WARN, 'waf user password hash busy: reason=', tostring(hash_err),
+                            ' retry_after=', tostring(new_hash))
+                    elseif newPassword ~= '' and (not hash_ran or not new_hash) then
+                        local err_text = hash_ran == false and new_hash or hash_err
+                        response.code = 500
+                        response.msg = '生成密码哈希失败：' .. tostring(err_text)
+                        ngx.log(ngx.ERR, 'waf user password hash failed: ', tostring(err_text))
                     else
                         local lock = acquire_user_lock()
                         if lock == false then
@@ -520,9 +628,24 @@ function _M.do_request()
                     local current_salt = passwd_table.salt
                     local current_version = tonumber(passwd_table.token_version) or 0
 
-                    if not password_util.verify(oldPassword, current_hash, current_salt) then
+                    local current_ran, current_verified, current_extra =
+                        call_with_scrypt_slot(password_util.verify, oldPassword, current_hash, current_salt)
+
+                    if current_ran == nil then
+                        response.code = 500
+                        response.msg = string.format('系统繁忙，请 %s 秒后重试', tostring(current_verified or 1))
+                        ngx.log(ngx.WARN, 'waf user scrypt busy: reason=', tostring(current_extra),
+                            ' retry_after=', tostring(current_verified))
+                    elseif not current_ran then
+                        response.code = 500
+                        response.msg = '密码校验失败，请稍后重试'
+                        ngx.log(ngx.ERR, 'waf user old password verify error: ', tostring(current_verified))
+                    elseif not current_verified then
                         response.code = 201
                         response.msg = '旧密码错误'
+                        if current_extra then
+                            ngx.log(ngx.ERR, 'waf user old password verify failed: ', tostring(current_extra))
+                        end
                     else
                         local password_ok, password_msg =
                             check_new_password(newPassword, newPassword, current_username, oldPassword)
@@ -530,11 +653,18 @@ function _M.do_request()
                             response.code = 201
                             response.msg = password_msg
                         else
-                            local new_hash, hash_err = password_util.hash(newPassword)
-                            if not new_hash then
+                            local hash_ran, new_hash, hash_err =
+                                call_with_scrypt_slot(password_util.hash, newPassword)
+                            if hash_ran == nil then
                                 response.code = 500
-                                response.msg = '生成密码哈希失败：' .. tostring(hash_err)
-                                ngx.log(ngx.ERR, 'waf user password hash failed: ', tostring(hash_err))
+                                response.msg = string.format('系统繁忙，请 %s 秒后重试', tostring(new_hash or 1))
+                                ngx.log(ngx.WARN, 'waf user password hash busy: reason=', tostring(hash_err),
+                                    ' retry_after=', tostring(new_hash))
+                            elseif not hash_ran or not new_hash then
+                                local err_text = hash_ran == false and new_hash or hash_err
+                                response.code = 500
+                                response.msg = '生成密码哈希失败：' .. tostring(err_text)
+                                ngx.log(ngx.ERR, 'waf user password hash failed: ', tostring(err_text))
                             else
                                 local lock = acquire_user_lock()
                                 if lock == false then

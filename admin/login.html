@@ -68,9 +68,22 @@
 						} else {
 							popup.failure(data.msg);
 							dom.stop();
-							return false;
 						}
-					}, "json");
+					}, "json").fail(function(xhr) {
+						// HTTP 429 登录限流在这里处理
+						dom.stop();
+						var msg = '登录失败，请稍后重试';
+						try {
+							var res = xhr.responseJSON;
+							if (!res && xhr.responseText) {
+								res = JSON.parse(xhr.responseText);
+							}
+							if (res && res.msg) {
+								msg = res.msg;
+							}
+						} catch (e) {}
+						popup.failure(msg);
+					});
 					return false;
 				});
 
