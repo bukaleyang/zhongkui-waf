@@ -47,18 +47,18 @@ local read_file_to_table = file_utils.read_file_to_table
 
 local _M = {}
 
--- 超大请求体保护阈值
--- raw body 超过该值后按表单 part 逐个做 libinjection，
--- 避免大请求把 worker 长时间占死（见 is_evil_request_body）
-local MAX_BODY_INSPECT_LEN = 1024 * 1024
 -- Content-Type 缺失/重复/歧义时，超过该长度的 body 无法可靠嗅探 multipart，
 -- 且这种请求本身不合规，fileExt 开启时直接 fail-closed
 local MAX_UNKNOWN_CT_SNIFF_LEN = 1024 * 1024
--- 二进制内容中可打印片段的最小长度，过短片段噪声太大
+-- 二进制内容中可打印片段的最小长度，过短片段噪声太大；
+-- 阈值不能太高：文件内容里插入 NUL 可以把 payload 切成碎片，
+-- 阈值越高越容易把真实短 payload 丢弃（如 \rId 这类 6 字节误报与漏检的平衡）
 local MIN_PRINTABLE_RUN = 6
 -- 单个上传文件内容检查上限：只检查文件前 256KB，其余丢弃，
 -- 否则逐行累积 + 全量规则匹配会让 CPU 随文件体积线性/平方增长
 local MAX_FILE_CONTENT_LEN = 256 * 1024
+-- 上传文件尾部采样长度：与头部一起覆盖，避免"前段填充、尾部 payload"绕过
+local MAX_FILE_TAIL_LEN = 64 * 1024
 
 -- whether or not the regular expression matches on the input
 local function matches(input, regex, options, ctx, nth)
@@ -629,6 +629,32 @@ local function extract_printable_text(data)
     return concat(out, "\n")
 end
 
+-- 包含 NUL 的文件内容不能直接当文本送规则引擎和 libinjection：二进制字节随机
+-- 拼出 SQLi/XSS 特征会误报，NUL 截断又可能让检测失效。含 NUL 时先提取可打印
+-- 片段（>= MIN_PRINTABLE_RUN）再检测；文本内容原样检测。仅用于 multipart 文件
+-- part（内容已按 MAX_FILE_CONTENT_LEN 截断），普通请求体必须始终按原文检测，
+-- 否则任意请求加一个 NUL 就能绕过全部 POST 规则。
+-- libinjection 深度检测受 fileContentCheck 开关控制。
+local function scan_file_content(content)
+    local scan_content = content
+    if find(content, "\0", 1, true) then
+        scan_content = extract_printable_text(content)
+        if scan_content == "" then
+            return false
+        end
+    end
+
+    if _M.is_evil_file(scan_content) then
+        return true
+    end
+
+    if is_site_option_on("fileContentCheck") then
+        return _M.is_sqli_or_xss(scan_content) and true or false
+    end
+
+    return false
+end
+
 function _M.is_evil_request_body()
     local post_on = is_site_option_on("post")
     local file_ext_on = is_site_option_on("fileExt")
@@ -665,11 +691,9 @@ function _M.is_evil_request_body()
             return false
         end
 
-        -- 超大请求体按表单 part 逐个做 libinjection
-        local inspect_text_only = #body_raw > MAX_BODY_INSPECT_LEN
-
         local blocked, saw_delimiter = upload.scan_multipart(body_raw, boundary, {
             max_file_content = MAX_FILE_CONTENT_LEN,
+            tail_size = MAX_FILE_TAIL_LEN,
 
             -- Content-Disposition 解析失败（重复/异常 filename、嵌套 multipart 等）：
             -- 白名单开启时按不可信请求拦截，避免后端与 WAF 解析结果不一致
@@ -696,7 +720,7 @@ function _M.is_evil_request_body()
                 return false
             end,
 
-            -- 普通表单字段
+            -- 普通表单字段：规则 + libinjection 逐字段检测
             on_text = function(text)
                 if not post_on then
                     return false
@@ -706,45 +730,44 @@ function _M.is_evil_request_body()
                     return true
                 end
 
-                if inspect_text_only then
-                    _M.is_sqli_or_xss(text)
-                end
+                _M.is_sqli_or_xss(text)
 
                 return false
             end,
 
-            -- 文件内容（只检查前 MAX_FILE_CONTENT_LEN 字节）
+            -- 文件内容（只检查前 MAX_FILE_CONTENT_LEN 字节 + 尾部采样）
             on_file = function(content, cd, truncated)
+                -- 超过检查上限的文件，中间段未采样；告警留痕，避免静默放行
+                if truncated then
+                    ngx.log(ngx.WARN, "upload file content truncated, middle part not scanned: ",
+                        ngx.ctx.request_id or "-", " ", sub(tostring(cd and cd.filename), 1, 128))
+                end
+
                 -- filename="" 但内容非空：没有可校验的扩展名，白名单模式下 fail-closed
                 if file_ext_on and content ~= "" and #upload.candidate_filenames(cd) == 0 then
                     return do_upload_block("empty_filename", content)
+                end
+
+                -- 文件内容与扩展名一致性：拦截 .jpg/.pdf 内藏脚本等伪装上传。
+                -- filename* 与 filename 任一候选名有签名表且不匹配即拦截，
+                -- 避免用无签名表的候选名（如 .txt）抵消另一个候选名的校验。
+                if file_ext_on and content ~= "" then
+                    for _, file_name in ipairs(upload.candidate_filenames(cd)) do
+                        local ext = upload.get_extension(file_name)
+                        if ext then
+                            local ok, reason = upload.check_magic_bytes(content, ext)
+                            if not ok then
+                                return do_upload_block(reason, file_name)
+                            end
+                        end
+                    end
                 end
 
                 if not post_on or content == "" then
                     return false
                 end
 
-                -- 文件 part 的正文始终经过 post 规则；fileContentCheck
-                -- 只控制是否再做 libinjection 深度检测。
-                -- 含 NUL 的二进制内容提取可打印片段后继续检查，避免一个 NUL
-                -- 让整段文件内容跳过规则。
-                local scan_content = content
-                if find(content, "\0", 1, true) then
-                    scan_content = extract_printable_text(content)
-                    if scan_content == "" then
-                        return false
-                    end
-                end
-
-                if _M.is_evil_file(scan_content) then
-                    return true
-                end
-
-                if is_site_option_on("fileContentCheck") then
-                    return _M.is_sqli_or_xss(scan_content) and true or false
-                end
-
-                return false
+                return scan_file_content(content)
             end
         })
 
@@ -771,11 +794,8 @@ function _M.is_evil_request_body()
             return false
         end
 
-        -- 小请求体仍然整体扫一遍 libinjection（规则按行匹配，避免跨行漏检）
-        if post_on and not inspect_text_only then
-            _M.is_sqli_or_xss(body_raw)
-        end
-
+        -- multipart 的文本 part 与文件 part 已逐 part 检测，不再对整段 body
+        -- 做 libinjection（含文件字节，当文本送检会误报）
         return false
     end
 
@@ -842,6 +862,8 @@ function _M.is_evil_request_body()
     else
         local body_raw = get_request_body()
         if body_raw and body_raw ~= "" then
+            -- 不能因包含 NUL 就改走二进制片段提取：任意请求体加 NUL 即可绕过
+            -- POST 规则与 libinjection，普通请求体始终按原文检测
             if _M.is_evil_body(body_raw) then
                 return true
             end

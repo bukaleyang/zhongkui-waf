@@ -25,6 +25,7 @@ local match = string.match
 local tonumber = tonumber
 local ipairs = ipairs
 local type = type
+local ceil = math.ceil
 
 local _M = {}
 
@@ -642,6 +643,47 @@ function _M.get_extension(name)
     return last
 end
 
+-- 文件内容魔数校验：只校验签名明确、误判风险低的类型（图片/PDF/压缩包/字体）。
+-- 魔数只是信号、可伪造，不是安全边界；不作为独立拦截依据，仅在扩展名与内容
+-- 明显不符时由上层按 fail-closed 处理，配合 post 规则/libinjection 使用。
+-- doc/xls/ppt/odt 等容器格式多样（OLE/ODF/RTF/HTML 伪 doc 都合法），
+-- 证书可能带 Bag Attributes 前缀，音视频容器签名位置不固定，一律不校验以免误杀。
+local MAGIC_SIGNATURES = {
+    jpg = { "\255\216\255" }, jpeg = { "\255\216\255" },
+    png = { "\137\80\78\71" }, gif = { "GIF8" }, bmp = { "BM" },
+    webp = { "RIFF" }, ico = { "\0\0\1\0" },
+    pdf = { "%PDF-" },
+    zip = { "PK\3\4", "PK\5\6", "PK\7\8" },
+    gz = { "\31\139" }, ["7z"] = { "7z\188\175\39\28" }, rar = { "Rar!" },
+    woff = { "wOFF" }, woff2 = { "wOF2" },
+    otf = { "OTTO" }, ttf = { "\0\1\0\0", "true", "OTTO" },
+}
+
+-- 普通签名只在文件头 8 字节内匹配（容忍极少量前导），避免 2 字节签名
+-- 在正文任意位置出现就蒙混过关；PDF 规范允许文件头前最多 1024 字节前导，
+-- 单独放宽到 MAGIC_PDF_WINDOW。
+local MAGIC_HEAD_WINDOW = 8
+local MAGIC_PDF_WINDOW = 1024
+
+-- 返回 ok, reason；无签名表的扩展名一律放行
+function _M.check_magic_bytes(content, ext)
+    if type(content) ~= "string" or type(ext) ~= "string" then
+        return true
+    end
+    local patterns = MAGIC_SIGNATURES[lower(ext)]
+    if not patterns then
+        return true
+    end
+    local window = lower(ext) == "pdf" and MAGIC_PDF_WINDOW or MAGIC_HEAD_WINDOW
+    local head = sub(content, 1, window)
+    for _, p in ipairs(patterns) do
+        if find(head, p, 1, true) then
+            return true
+        end
+    end
+    return false, "magic_bytes_mismatch:" .. ext
+end
+
 -- Content-Type 中顶层逗号表示多个 media type，按 RFC 9110 不合法。
 -- 引号内的逗号（例如 boundary 参数）不参与判断。
 function _M.content_type_is_ambiguous(value)
@@ -709,6 +751,7 @@ end
 -- 逐行扫描 multipart/form-data。
 -- opts:
 --   max_file_content  单个文件内容检查上限（默认 256KB）
+--   tail_size         文件超长时保留的尾部字节数（默认 0，不采样）
 --   on_invalid        function(cd, line) -> true 表示拦截
 --   on_part           function(cd, line) -> true 表示拦截（在 part 头解析完成后调用）
 --   on_text           function(text) -> true 表示拦截
@@ -722,6 +765,7 @@ function _M.scan_multipart(body, boundary, opts)
     end
 
     local max_file = opts.max_file_content or (256 * 1024)
+    local tail_size = opts.tail_size or 0
     local delimiter = "--" .. boundary
     local delimiter_end = "--" .. boundary .. "--"
 
@@ -734,12 +778,70 @@ function _M.scan_multipart(body, boundary, opts)
     local in_headers = false
     local saw_delimiter = false
 
+    -- 尾部采样：定容字节环形缓冲，只保留文件 part 最后 tail_size 字节。
+    -- 按字节分槽（而非按行），超长单行也能正确截到尾部；槽位数固定，内存不随行数增长。
+    local TAIL_SLOT = 4096
+    local tail_slots = tail_size > 0 and (ceil(tail_size / TAIL_SLOT) + 1) or 0
+    local tail_ring, tail_written, tail_pending = {}, 0, ""
+
+    local function emit_slot(piece)
+        local slot = (tail_written % tail_slots) + 1
+        tail_ring[slot] = piece
+        tail_written = tail_written + 1
+    end
+
+    local function append_tail(s)
+        if tail_size <= 0 or type(s) ~= "string" or s == "" then
+            return
+        end
+        local buf = tail_pending .. s
+        local n = #buf
+        local pos = 1
+        while n - pos + 1 >= TAIL_SLOT do
+            emit_slot(sub(buf, pos, pos + TAIL_SLOT - 1))
+            pos = pos + TAIL_SLOT
+        end
+        tail_pending = sub(buf, pos)
+    end
+
+    local function tail_text()
+        if tail_size <= 0 then
+            return ""
+        end
+        local out = {}
+        local need = tail_size - #tail_pending
+        local slots_needed = need > 0 and ceil(need / TAIL_SLOT) or 0
+        local start = tail_written - slots_needed
+        if start < 0 then
+            start = 0
+        end
+        for w = start, tail_written - 1 do
+            local piece = tail_ring[(w % tail_slots) + 1]
+            if piece then
+                out[#out + 1] = piece
+            end
+        end
+        out[#out + 1] = tail_pending
+        local text = concat(out)
+        if #text > tail_size then
+            text = sub(text, #text - tail_size + 1)
+        end
+        return text
+    end
+
     local function flush()
         local blocked = false
 
         if is_file then
             if opts.on_file then
-                blocked = opts.on_file(concat(file_chunks, "\n"), cd, truncated) and true or false
+                local content = concat(file_chunks, "\n")
+                if truncated and tail_size > 0 then
+                    local tail = tail_text()
+                    if tail ~= "" then
+                        content = content .. "\n...[tail sample]...\n" .. tail
+                    end
+                end
+                blocked = opts.on_file(content, cd, truncated) and true or false
             end
         else
             local text = concat(chunks, "\n")
@@ -755,6 +857,7 @@ function _M.scan_multipart(body, boundary, opts)
         cd = nil
         truncated = false
         in_headers = false
+        tail_ring, tail_written, tail_pending = {}, 0, ""
 
         return blocked
     end
@@ -812,6 +915,7 @@ function _M.scan_multipart(body, boundary, opts)
                 end
 
                 if is_file then
+                    append_tail(line)
                     if file_len < max_file then
                         insert(file_chunks, line)
                         file_len = file_len + #line + 1
@@ -883,10 +987,11 @@ function _M.scan_multipart(body, boundary, opts)
                     end
                 elseif is_file then
                     -- 文件 part 的其余头部（Content-Type 等）跳过；
-                    -- 但不是合法头部格式的行说明 part 缺少空行，按文件内容继续检查，
-                    -- 避免“畸形头部 + 正文”绕过文件内容检查
-                    if not match(line, "^[%w%-]+%s*:") then
+                    -- 只认标准 "Name: value" 形式（冒号后必须有空白）。畸形行如
+                    -- X:<?php...> 按文件内容继续检查，避免 payload 藏在头部被跳过。
+                    if not match(line, "^[%w%-]+:[ \t]") then
                         in_headers = false
+                        append_tail(line)
 
                         if file_len < max_file then
                             insert(file_chunks, line)
@@ -903,6 +1008,7 @@ function _M.scan_multipart(body, boundary, opts)
             end
         elseif line ~= "" then
             if is_file then
+                append_tail(line)
                 if file_len < max_file then
                     local room = max_file - file_len
                     if #line > room then

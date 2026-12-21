@@ -1002,7 +1002,12 @@ function _M.write_sql_queue_to_mysql(premature, key)
             return
         end
 
-        mysql.query(sql_str .. concat(buffer, ',', 1, index))
+        -- 批量 INSERT 是多行语句，任一行非法整批失败；行已从队列弹出，
+        -- 不记录的话丢数据无感知
+        local ok, err = mysql.query(sql_str .. concat(buffer, ',', 1, index))
+        if not ok then
+            ngx.log(ngx.ERR, "failed to batch insert ", key, ", rows=", index, ", err=", tostring(err))
+        end
         buffer = newtab(BATCH_SIZE, 0)
         index = 0
         bytes = 0

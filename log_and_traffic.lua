@@ -22,6 +22,7 @@ local format = string.format
 local sub = string.sub
 local concat = table.concat
 local default_if_blank = stringutf8.default_if_blank
+local sanitize_utf8 = stringutf8.sanitize_utf8
 local quote_sql_str = ngx.quote_sql_str
 
 local cjson_encode = cjson.encode
@@ -145,7 +146,8 @@ local function write_attack_log()
 
         local req_header = sub(get_raw_header(), 1, MAX_HEADER_LEN)
         if #req_header > 0 or request_body then
-            request_body = quote_sql_str(req_header .. sub(request_body or '', 1, MAX_REQUEST_BODY_LEN))
+            -- 请求头/请求体可能含二进制（如图片上传），非法 UTF-8 会让整批 INSERT 失败
+            request_body = quote_sql_str(sanitize_utf8(req_header .. sub(request_body or '', 1, MAX_REQUEST_BODY_LEN)))
         else
             request_body = 'NULL'
         end
@@ -171,13 +173,13 @@ local function write_attack_log()
             if #header > 0 then
                 header = header .. '\n'
             end
-            response_body = quote_sql_str(sub(header, 1, MAX_HEADER_LEN) .. sub(response_body or '', 1, MAX_RESPONSE_BODY_LEN))
+            response_body = quote_sql_str(sanitize_utf8(sub(header, 1, MAX_HEADER_LEN) .. sub(response_body or '', 1, MAX_RESPONSE_BODY_LEN)))
         else
             response_body = 'NULL'
         end
 
         if referer then
-            referer = quote_sql_str(referer)
+            referer = quote_sql_str(sanitize_utf8(referer))
         else
             referer = 'NULL'
         end
@@ -187,7 +189,7 @@ local function write_attack_log()
             quote_sql_str(province.iso_code or ''), quote_sql_str(province.names['zh-CN'] or ''), quote_sql_str(province.names['en'] or ''),
             quote_sql_str(city.iso_code or ''), quote_sql_str(city.names['zh-CN'] or ''), quote_sql_str(city.names['en'] or ''),
             longitude, latitude,
-            quote_sql_str(method), quote_sql_str(host), quote_sql_str(ua), referer, quote_sql_str(protocol), quote_sql_str(url), request_body,
+            quote_sql_str(method), quote_sql_str(host), quote_sql_str(sanitize_utf8(ua)), referer, quote_sql_str(protocol), quote_sql_str(sanitize_utf8(url)), request_body,
             quote_sql_str(ngx.status), response_body, quote_sql_str(attackTime), quote_sql_str(attack_type), quote_sql_str(severity_level), quote_sql_str(securityModule), quote_sql_str(sub(rule, 1, 500)), quote_sql_str(action))
 
         write_sql_to_queue(constants.KEY_ATTACK_LOG, sql_str)

@@ -179,4 +179,75 @@ function _M.split(input_str, delimiter)
     return result
 end
 
+-- 把非法 UTF-8 字节序列替换为 '?'，使字符串可写入 utf8mb4 文本列（合法中文原样保留）
+function _M.sanitize_utf8(str)
+    if str == nil or str == "" then
+        return str
+    end
+
+    -- 纯 ASCII 快速返回
+    if not ngxfind(str, "[\\x80-\\xFF]", "jo") then
+        return str
+    end
+
+    -- 输出元素数是字符数而非字节数（中文 3 字节/个），不能按字节数 len 预分配
+    local out = newtab(0, 0)
+    local i, n = 1, len(str)
+
+    while i <= n do
+        local c = byte(str, i)
+        if c < 0x80 then
+            insert(out, sub(str, i, i))
+            i = i + 1
+        else
+            -- 合法首字节：0xC2-0xDF(2字节) 0xE0-0xEF(3字节) 0xF0-0xF4(4字节)，
+            -- 0xC0/0xC1(超长编码)和 0xF5-0xFF 直接判非法
+            local seq_len = nil
+            if c >= 0xC2 and c <= 0xDF then
+                seq_len = 2
+            elseif c >= 0xE0 and c <= 0xEF then
+                seq_len = 3
+            elseif c >= 0xF0 and c <= 0xF4 then
+                seq_len = 4
+            end
+
+            local valid = false
+            if seq_len and i + seq_len - 1 <= n then
+                valid = true
+                -- 首续字节的额外约束（MySQL utf8mb4 同样校验）：
+                -- E0 后须 A0-BF(防 3 字节超长)、ED 后须 80-9F(排除代理区)、
+                -- F0 后须 90-BF(防 4 字节超长)、F4 后须 80-8F(不超过 U+10FFFF)
+                local b1 = byte(str, i + 1)
+                if b1 < 0x80 or b1 > 0xBF
+                    or (c == 0xE0 and b1 < 0xA0)
+                    or (c == 0xED and b1 >= 0xA0)
+                    or (c == 0xF0 and b1 < 0x90)
+                    or (c == 0xF4 and b1 >= 0x90) then
+                    valid = false
+                end
+
+                if valid then
+                    for j = 2, seq_len - 1 do
+                        local cc = byte(str, i + j)
+                        if cc < 0x80 or cc > 0xBF then
+                            valid = false
+                            break
+                        end
+                    end
+                end
+            end
+
+            if valid then
+                insert(out, sub(str, i, i + seq_len - 1))
+                i = i + seq_len
+            else
+                insert(out, "?")
+                i = i + 1
+            end
+        end
+    end
+
+    return concat(out)
+end
+
 return _M
