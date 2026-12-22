@@ -23,7 +23,7 @@
 						<div class="layui-card-body layui-row">
 							<div class="layui-col-md6">
 								<div class="layui-input-inline">
-									<select name="site" id="site" lay-filter="filter-site">
+									<select name="site" id="site" lay-filter="filter-site" lay-search>
 										<option value="0">全局设置</option>
 									</select>
 								</div>
@@ -98,9 +98,9 @@
 											<div class="layui-col-lg3 layui-col-md3 layui-col-sm12">
 												<div class="layui-hide js-file-content" id="id-file-content">
 													<div class="layui-input-group">
-														<div class="layui-input-prefix">上传文件内容检测</div>
+														<div class="layui-input-prefix">上传文件深度检测</div>
 														<input type="checkbox" id="id-file-content-state" class="js-file-content-state" module-id="fileContentCheck" value="" lay-skin="switch" lay-filter="filter-rule-state" title="ON|OFF" />
-														<div class="layui-input-suffix">开启后将对上传的文件内容进行检查</div>
+														<div class="layui-input-suffix">开启后对文件内容额外进行 SQLi/XSS 深度检测（需同时开启 POST 检测）</div>
 													</div>
 												</div>
 											</div>
@@ -205,6 +205,7 @@
 		<script src="../../js/action.js"></script>
 		<script src="../../js/attackType.js"></script>
 		<script src="../../js/severityLevel.js"></script>
+		<script src="../../js/site.js"></script>
 		<script>
 			var config = {};
 			window.siteRuleLocked = false;
@@ -257,6 +258,7 @@
 						.prop('disabled', locked);
 					window.siteRuleLocked = locked;
 					form.render();
+					bindSiteSearch($('#site'));
 				}
 
 				// 切换域名
@@ -589,17 +591,11 @@
 			}
 
 			$(function() {
-				$.get('/sites/list', {}, function(data) {
-					if (data && data.data) {
-						$.each(data.data, function(key, site) {
-							var serverName = site.serverNames.join(',');
-							$('#site').append('<option value="' + site.id + '">' + serverName + '</option>');
-						});
-
-						form.render(null, 'filter-form-sites');
-						getSiteConfig();
-					}
-				}, "json");
+				loadSiteOptions($('#site'), function() {
+					form.render(null, 'filter-form-sites');
+					bindSiteSearch($('#site'));
+					getSiteConfig();
+				});
 
 					initAttackTypeSelect('id-attackType', function() {
 						form.render($('#id-attackType'));

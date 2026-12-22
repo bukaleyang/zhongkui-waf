@@ -318,6 +318,7 @@
 
 		<script src="../component/layui/layui.js"></script>
 		<script src="../component/pear/pear.js"></script>
+		<script src="../js/site.js"></script>
 		<script>
 			layui.use(['form','table','util','jquery','popup','tag'], function() {
 				var table = layui.table;
@@ -710,16 +711,6 @@
 						layer.close(index);
 						callback();
 					});
-				}
-
-				// 单个域名直接显示，多个域名取第一个并带上数量
-				function siteDisplayName(data) {
-					var names = (data && data.serverNames) || [];
-					if (!names.length) {
-						return '';
-					}
-
-					return names.length > 1 ? (names[0] + ' 等 ' + names.length + ' 个域名') : names[0];
 				}
 
 				// 多域名站点在正文里列出全部域名

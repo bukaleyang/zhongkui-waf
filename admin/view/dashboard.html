@@ -24,7 +24,7 @@
 							<div class="layui-row layui-col-space10">
 								<div class="layui-col-md2">
 									<div class="layui-input-inline" style="width: calc(100% - 13.333px); margin-right: 0;">
-										<select name="siteId" id="siteId" lay-filter="site_filter">
+										<select name="siteId" id="siteId" lay-filter="site_filter" lay-search>
 											<option value="0">全部站点</option>
 										</select>
 									</div>
@@ -225,6 +225,7 @@
 		<script src="../component/layui/layui.js"></script>
 		<script src="../component/pear/pear.js"></script>
 		<script src="../js/attackType.js"></script>
+		<script src="../js/site.js"></script>
 
 		<script>
 			layui.use(['form','jquery','popup','echarts','laytpl','element'], function() {
@@ -552,12 +553,6 @@
 				var rangeOptionsDisabled = false;
 				var loadSeq = 0;
 
-				function siteLabel(site) {
-					var names = site.serverNames || [];
-					var text = names.length > 1 ? (names[0] + ' 等 ' + names.length + ' 个域名') : (names[0] || ('站点 ' + site.id));
-					return site.description ? (site.description + ' · ' + text) : text;
-				}
-
 				// 站点列表变化时才重建下拉，保留当前选中项，避免切换站点时重复追加选项
 				function renderSites(sites) {
 					if (!Array.isArray(sites)) {
@@ -577,7 +572,7 @@
 					var selectionReset = false;
 					select.find('option:gt(0)').remove();
 					$.each(sites, function(index, site) {
-						select.append($('<option>').val(site.id).text(siteLabel(site)));
+						select.append(createSiteOption(site));
 					});
 					if (current && select.find('option[value="' + current + '"]').length) {
 						select.val(current);
@@ -586,6 +581,7 @@
 						selectionReset = current && current !== '0';
 					}
 					form.render('select');
+					bindSiteSearch(select);
 					return selectionReset;
 				}
 
@@ -630,6 +626,7 @@
 						}
 						if (rangeStateChanged) {
 							form.render('select');
+							bindSiteSearch($('#siteId'));
 						}
 
 						// 当前选中的站点已被删除时回到全部站点并重新加载，避免显示已删除站点的数据

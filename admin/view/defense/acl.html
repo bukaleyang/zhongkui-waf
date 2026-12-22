@@ -19,7 +19,7 @@
 						<div class="layui-card-body layui-row">
 								<div class="layui-col-md6">
 									<div class="layui-input-inline">
-										<select name="site" id="site" lay-filter="filter-site">
+										<select name="site" id="site" lay-filter="filter-site" lay-search>
 											<option value="0">全局设置</option>
 										</select>
 									</div>
@@ -182,6 +182,7 @@
 		<script src="../../js/action.js"></script>
 		<script src="../../js/duration-preset.js"></script>
 		<script src="../../js/validator.js"></script>
+		<script src="../../js/site.js"></script>
 		<script>
 			window.siteRuleLocked = false;
 			layui.use(['form','table','util','jquery','popup'], function() {
@@ -219,17 +220,11 @@
 				}
 
 				$(function() {
-					$.get('/sites/list', {}, function(data) {
-						if (data && data.data) {
-							$.each(data.data, function(key, site) {
-								var serverName = site.serverNames.join(',');
-								$('#site').append('<option value="' + site.id + '">' + serverName + '</option>');
-							});
-
+					loadSiteOptions($('#site'), function() {
 						form.render(null, 'filter-form-sites');
+						bindSiteSearch($('#site'));
 						getSiteConfig();
-					}
-				}, "json");
+					});
 
 					// 阻止回车触发表单提交
 					$('input').on('keydown', function (e) {
