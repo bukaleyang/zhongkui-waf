@@ -24,6 +24,9 @@ local IP_BLOCK_TTL = 900
 -- 同一账号跨 IP 失败：20 次 / 10 分钟，达到后账号冷却 60 秒
 local ACCT_FAIL_LIMIT = 20
 local ACCT_BLOCK_TTL = 60
+-- 全局登录 scrypt 次数：60 次 / 60 秒，限制分布式请求占满单飞锁
+local GLOBAL_REQ_LIMIT = 60
+local GLOBAL_REQ_WINDOW = 60
 -- scrypt 全局单飞锁（并发 1），避免并发登录同时占用大量 CPU/内存；
 -- scrypt 约 0.4 秒/次，5 秒 TTL 用于 worker 异常退出时自动释放锁。
 local VERIFY_LOCK_TTL = 5
@@ -103,6 +106,26 @@ function _M.hit_request(ip)
 
     if count > REQ_LIMIT then
         return false, remaining_ttl(dict, key, REQ_WINDOW), "ip_rate"
+    end
+    return true
+end
+
+-- 统计全局登录 scrypt 次数（60 次 / 60 秒），限制分布式请求占满单飞锁
+function _M.hit_global_verify()
+    local dict = get_dict()
+    if not dict then
+        return true
+    end
+
+    local key = "login:greq"
+    local count, err = dict:incr(key, 1, 0, GLOBAL_REQ_WINDOW)
+    if not count then
+        ngx.log(ngx.ERR, "admin login limit global verify incr failed: ", tostring(err))
+        return true
+    end
+
+    if count > GLOBAL_REQ_LIMIT then
+        return false, remaining_ttl(dict, key, GLOBAL_REQ_WINDOW), "global_rate"
     end
     return true
 end

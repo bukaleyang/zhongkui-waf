@@ -344,7 +344,7 @@ function _M.do_request()
 
     -- 登录限流阈值（见 lib/login_limit.lua 常量）：
     -- 单 IP 请求 10 次/60 秒；单 IP 失败 5 次/10 分钟封禁 15 分钟；
-    -- 同一账号跨 IP 失败 20 次/10 分钟冷却 60 秒；scrypt 全局并发 1。
+    -- 同一账号跨 IP 失败 20 次/10 分钟冷却 60 秒；全局 scrypt 60 次/60 秒；scrypt 全局并发 1。
     if uri == "/user/login" then
         local ip = get_client_ip()
 
@@ -370,6 +370,12 @@ function _M.do_request()
             local account_allowed, account_retry, account_reason = login_limit.check_account(username)
             if not account_allowed then
                 reject_too_many(response, account_retry, account_reason, ip)
+                return
+            end
+
+            local global_allowed, global_retry, global_reason = login_limit.hit_global_verify()
+            if not global_allowed then
+                reject_too_many(response, global_retry, global_reason, ip)
                 return
             end
 
@@ -422,6 +428,7 @@ function _M.do_request()
                         end
                     else
                         -- 旧 MD5 记录在登录成功后透明升级为 scrypt，并删除旧 salt 字段
+                        local recheck_latest
                         if needs_rehash then
                             local hash_called, new_hash, hash_err =
                                 call_with_scrypt_slot(password_util.hash, password)
@@ -450,8 +457,11 @@ function _M.do_request()
                                         else
                                             ngx.log(ngx.ERR, 'waf user password rehash save failed: ', tostring(write_err))
                                         end
-                                    elseif latest and (latest.username ~= uname or latest.password ~= upasswd) then
-                                        -- 校验期间账号已被改密/改名，本次登录作废
+                                    elseif latest and latest.username == uname then
+                                        -- 校验期间记录已被并发升级/改密：释放锁后用最新哈希复核
+                                        recheck_latest = latest
+                                    elseif latest then
+                                        -- 校验期间账号已被改名，本次登录作废
                                         ok = false
                                     else
                                         ngx.log(ngx.ERR, 'waf user password rehash skipped: ', tostring(latest_err))
@@ -461,17 +471,37 @@ function _M.do_request()
                             end
                         end
 
-                        if not ok then
-                            login_limit.record_failure(ip, username, uname)
-                            response.code = 201
-                            response.msg = '用户名或密码错误'
-                        else
-                            login_limit.record_success(ip, uname)
-                            if _M.set_auth_token(passwd_table.token_version or 0) then
-                                ngx.log(ngx.INFO, 'waf user login')
-                            else
+                        -- 并发升级时用最新哈希复核，避免把正确登录误判为密码错误
+                        local recheck_busy
+                        if recheck_latest then
+                            local v_called, v_ok = call_with_scrypt_slot(
+                                password_util.verify, password, recheck_latest.password, recheck_latest.salt)
+                            if v_called == nil then
+                                -- 单飞锁忙：返回可重试提示，不计登录失败
+                                recheck_busy = true
                                 response.code = 500
-                                response.msg = '创建登录会话失败'
+                                response.msg = '账号信息刚刚更新，请重试'
+                                ngx.log(ngx.WARN, 'waf user login recheck busy: retry_after=', tostring(v_ok))
+                            elseif v_called and v_ok then
+                                passwd_table = recheck_latest
+                            else
+                                ok = false
+                            end
+                        end
+
+                        if not recheck_busy then
+                            if not ok then
+                                login_limit.record_failure(ip, username, uname)
+                                response.code = 201
+                                response.msg = '用户名或密码错误'
+                            else
+                                login_limit.record_success(ip, uname)
+                                if _M.set_auth_token(passwd_table.token_version or 0) then
+                                    ngx.log(ngx.INFO, 'waf user login')
+                                else
+                                    response.code = 500
+                                    response.msg = '创建登录会话失败'
+                                end
                             end
                         end
                     end
