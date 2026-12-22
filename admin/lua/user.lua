@@ -245,9 +245,22 @@ function _M.check_auth_token()
     local payload, _, err = verify_auth_token()
     if not payload then
         ngx.log(ngx.INFO, 'waf user auth token invalid: ', tostring(err))
+        -- 失效/过期/已撤销的 token 一并清掉浏览器 cookie，避免残留
+        _M.clear_auth_token()
         return false
     end
     return true
+end
+
+local WEEKDAYS = { 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat' }
+local MONTHS = { 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec' }
+
+-- RFC 7231 IMF-fixdate（GMT），如 "Tue, 22 Dec 2026 03:29:08 GMT"。
+-- ngx.cookie_time 生成的是 "Tue, 22-Dec-26 ..." 非标准格式，部分浏览器（如 WebKit）会忽略。
+local function format_cookie_time(epoch)
+    local t = os.date('!*t', epoch)
+    return string.format('%s, %02d %s %04d %02d:%02d:%02d GMT',
+        WEEKDAYS[t.wday], t.day, MONTHS[t.month], t.year, t.hour, t.min, t.sec)
 end
 
 -- 设置浏览器 cookie: authtoken（HS256 签名，不依赖共享字典，reload/重启后有效）
@@ -278,14 +291,20 @@ function _M.set_auth_token(token_version)
         return false
     end
 
-    local access_token = ngx.cookie_time(exp_time)
-    ngx.header['Set-Cookie'] = { 'waf_authtoken=' .. authtoken .. '; path=/; HttpOnly; SameSite=Lax; Expires=' .. access_token }
+    local access_token = format_cookie_time(exp_time)
+    ngx.header['Set-Cookie'] = {
+        'waf_authtoken=' .. authtoken .. '; path=/; HttpOnly; SameSite=Lax; Max-Age=' .. AUTH_TOKEN_EXPIRE_TIME
+        .. '; Expires=' .. access_token
+    }
     return true
 end
 
 -- 清除浏览器 cookie: waf_authtoken
+-- Max-Age=0 优先级最高且各浏览器通用；Expires 使用标准 RFC 7231 格式兜底
 function _M.clear_auth_token()
-    ngx.header['Set-Cookie'] = { 'waf_authtoken=; path=/; HttpOnly; SameSite=Lax; Expires=Thu, 01-Jan-1970 00:00:00 GMT' }
+    ngx.header['Set-Cookie'] = {
+        'waf_authtoken=; path=/; HttpOnly; SameSite=Lax; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT'
+    }
 end
 
 -- 登录限流响应：HTTP 429 + Retry-After，前端通过 .fail 读取 JSON
@@ -335,6 +354,8 @@ function _M.do_request()
             response.msg = 'User not logged in'
             ngx.status = 401
             ngx.log(ngx.INFO, 'waf user auth token invalid: ', tostring(err))
+            -- 无效/过期/已撤销的 token 同时清除浏览器 cookie
+            _M.clear_auth_token()
             ngx.say(cjson_encode(response))
             ngx.exit(401)
             return
