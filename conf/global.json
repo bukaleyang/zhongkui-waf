@@ -50,6 +50,7 @@
         "state": "on"
     },
     "geoip": {
+        "state": "off",
         "disallowCountrys": [],
         "language": "zh-CN"
     },

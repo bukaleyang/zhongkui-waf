@@ -261,6 +261,28 @@ local SQL_GET_RANGE_WORLD_TRAFFIC_STATS = [[
     GROUP BY ip_country_code, ip_country_en;
 ]]
 
+-- 地域封禁保存前的影响估算：按国家 + 中国省级聚合近 N 天请求量
+-- 与其他流量统计一致：site_id=0 读取全局汇总行（所有站点合计），>0 读取站点行
+local SQL_GET_GEO_IMPACT_STATS = [[
+    SELECT 'country' AS level, ip_country_code AS code, SUM(request_times) AS request_times
+    FROM traffic_stats_country_daily
+    WHERE site_id = @SITE_ID@
+      AND request_date >= CURDATE() - INTERVAL @DAYS@ DAY
+      AND request_date <= CURDATE()
+      AND request_times > 0
+    GROUP BY ip_country_code
+    UNION ALL
+    SELECT 'province' AS level, CONCAT('CN-', ip_province_code) AS code, SUM(request_times) AS request_times
+    FROM traffic_stats_province_daily
+    WHERE site_id = @SITE_ID@
+      AND request_date >= CURDATE() - INTERVAL @DAYS@ DAY
+      AND request_date <= CURDATE()
+      AND request_times > 0
+      AND ip_country_code IN ('CN', 'HK', 'MO', 'TW')
+      AND ip_province_code <> ''
+    GROUP BY ip_province_code
+]]
+
 -- 中国地图按省级汇总：包含港澳台，并把 GeoIP 返回的“北京市/河北省”等后缀去掉，
 -- 保证 name_cn 与 echarts china.json 的区域名一致；同一区域的多条记录合并为一行。
 local SQL_GET_RANGE_CHINA_TRAFFIC_STATS = [[
@@ -960,6 +982,10 @@ end
 
 function _M.get_range_china_traffic_stats(site_id, days)
     return mysql.query(bind_site_id(bind_days(SQL_GET_RANGE_CHINA_TRAFFIC_STATS, days), site_id))
+end
+
+function _M.get_geo_impact_stats(site_id, days)
+    return mysql.query(bind_site_id(bind_days(SQL_GET_GEO_IMPACT_STATS, days), site_id))
 end
 
 function _M.get_attack_type_stats(site_id, days)

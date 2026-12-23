@@ -20,12 +20,12 @@ local function init()
     ctx.ip = ip
 
     ctx.ua = default_if_blank(ngx.var.http_user_agent, '')
+    ctx.server_name = default_if_blank(ngx.var.server_name, 'unknown')
 
+    -- geoip.lookup 内部按 ctx.server_name 读取站点独立配置，须先设置 server_name
     ctx.geoip = geoip.lookup(ip)
 
     ctx.request_id = generate_id()
-
-    ctx.server_name = default_if_blank(ngx.var.server_name, 'unknown')
 end
 
 -- 所有请求统一初始化上下文（ip、geoip、request_id、server_name）
@@ -42,6 +42,8 @@ if is_site_option_on("waf") then
     lib.is_white_ip()
 
     lib.is_black_ip()
+
+    lib.is_geo_blocked()
 
     lib.is_unsafe_http_method()
 

@@ -454,6 +454,24 @@
 						form.render($('#action'));
 					});
 					initAttackTypeSelect('attackType', function() {
+						// 支持从地域封禁等页面通过 ?attackType=geoip 直接筛选
+						var initialType = '';
+						try {
+							initialType = new URLSearchParams(window.location.search || '').get('attackType') || '';
+						} catch (e) {
+							initialType = '';
+						}
+						if (initialType) {
+							var matched = $('#attackType option').filter(function() {
+								return this.value === initialType;
+							});
+							if (matched.length) {
+								$('#attackType').val(initialType);
+								setTimeout(function() {
+									$('#events-search-btn').trigger('click');
+								}, 0);
+							}
+						}
 						form.render($('#attackType'));
 					});
 					// 阻止回车触发表单提交

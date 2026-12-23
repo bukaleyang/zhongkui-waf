@@ -113,6 +113,25 @@ function _M.is_white_ip()
     end
 end
 
+-- 地域封禁：独立于 IP 黑名单开关，命中后单独记录为 geoip 攻击类型
+function _M.is_geo_blocked()
+    local geoip = ngx.ctx.geoip
+    if not geoip or geoip.is_allowed ~= false then
+        return
+    end
+
+    local module = get_site_security_modules("geoIp")
+    if module and module.rules and module.rules[1] then
+        local country_code = geoip.country and geoip.country.iso_code or ''
+        local province_code = geoip.province and geoip.province.iso_code or ''
+        local hit_data = "地区: " .. country_code
+        if province_code ~= '' then
+            hit_data = hit_data .. "-" .. province_code
+        end
+        do_action(module.moduleName, module.rules[1], hit_data, "geoip")
+    end
+end
+
 -- Returns true if the client ip is in the blackList,otherwise false
 function _M.is_black_ip()
     if is_site_option_on("blackIP") then
@@ -123,15 +142,11 @@ function _M.is_black_ip()
 
         local exists = nil
 
-        if ngx.ctx.geoip.is_allowed == false then
-            exists = true
+        if is_system_option_on("redis") then
+            exists = redis_cli.get(constants.KEY_BLACKIP_PREFIX .. ip)
         else
-            if is_system_option_on("redis") then
-                exists = redis_cli.get(constants.KEY_BLACKIP_PREFIX .. ip)
-            else
-                local blackip = ngx.shared.dict_blackip
-                exists = blackip:get(ip)
-            end
+            local blackip = ngx.shared.dict_blackip
+            exists = blackip:get(ip)
         end
 
         if not exists then

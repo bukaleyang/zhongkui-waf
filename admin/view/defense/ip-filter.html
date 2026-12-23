@@ -6,6 +6,12 @@
 		<title>IP黑白名单</title>
 		<link href="../../component/pear/css/pear.css" rel="stylesheet">
 		<style>
+			/* 主题色变量：默认蓝，页面加载时由 JS 读取 Pear 主题（localStorage）覆盖 */
+			:root {
+				--geo-accent: #2D8CF0;
+				--geo-accent-soft: #f0f7ff;
+				--geo-accent-bg: #e8f3ff;
+			}
 			/* 弹窗内容区改为纵向弹性布局：文本域自适应高度，按钮固定在底部留白处 */
 			#id-form-iplist.layui-layer-wrap {
 				display: flex;
@@ -17,6 +23,903 @@
 			#id-whiteip-state + .layui-form-switch,
 			#id-blackip-state + .layui-form-switch {
 				margin-top: 7px;
+			}
+
+			/* 地域封禁卡片 */
+			.geo-card-header {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 8px 14px;
+				height: 42px;
+			}
+			.geo-title-group {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				flex-wrap: wrap;
+				min-width: 0;
+			}
+			.geo-card-title {
+				font-size: 15px;
+				font-weight: 600;
+				color: #1f2d3d;
+				line-height: 22px;
+			}
+			.geo-badge,
+			.geo-scope-tag {
+				display: inline-flex;
+				align-items: center;
+				height: 22px;
+				padding: 0 8px;
+				border-radius: 4px;
+				font-size: 12px;
+				font-weight: 500;
+				line-height: 20px;
+				white-space: nowrap;
+				box-sizing: border-box;
+			}
+			.geo-badge-on {
+				color: #1a8f55;
+				background: #ecf8f1;
+				border: 1px solid #bfe6cf;
+			}
+			.geo-badge-off {
+				color: #7a8597;
+				background: #f4f6f9;
+				border: 1px solid #e2e6ee;
+			}
+			.geo-badge-warn {
+				color: #b97716;
+				background: #fdf6ec;
+				border: 1px solid #f1dab0;
+			}
+			.geo-badge-danger {
+				color: #cf4a45;
+				background: #fef1f0;
+				border: 1px solid #f5c7c4;
+			}
+			.geo-scope-tag {
+				border: 1px solid #d9e6ff;
+				color: #2d6fc4;
+				background: #f4f8ff;
+			}
+			.geo-scope-tag.custom {
+				border-color: #d6e8dc;
+				color: #237a4b;
+				background: #f3faf5;
+			}
+			.geo-header-right {
+				display: flex;
+				align-items: center;
+				gap: 10px 14px;
+				flex-wrap: wrap;
+			}
+			.geo-db-chip {
+				display: inline-flex;
+				align-items: center;
+				gap: 4px;
+				font-size: 12px;
+				color: #7a8597;
+				white-space: nowrap;
+			}
+			.geo-db-chip::before {
+				content: "";
+				width: 7px;
+				height: 7px;
+				border-radius: 50%;
+				background: #c3cad5;
+				flex: none;
+			}
+			.geo-db-chip.ok {
+				color: #1a8f55;
+			}
+			.geo-db-chip.ok::before {
+				background: #36b368;
+			}
+			.geo-db-chip.warn {
+				color: #b97716;
+			}
+			.geo-db-chip.warn::before {
+				background: #f0a020;
+			}
+			.geo-switch-wrap {
+				display: inline-flex;
+				align-items: center;
+				gap: 6px;
+				white-space: nowrap;
+			}
+			.geo-switch-label {
+				font-size: 12px;
+				color: #5b6577;
+			}
+			#geo-enable-state + .layui-form-switch {
+				margin-top: 0;
+			}
+			.geo-card-body {
+				padding-top: 6px;
+				transition: opacity .15s;
+			}
+			.geo-card.geo-busy .geo-card-body {
+				opacity: .55;
+			}
+			.geo-desc {
+				font-size: 12px;
+				color: #7a8597;
+				line-height: 20px;
+				margin: 0 0 10px;
+			}
+			.geo-banner {
+				display: flex;
+				align-items: flex-start;
+				flex-wrap: wrap;
+				gap: 4px 8px;
+				padding: 8px 10px;
+				margin-bottom: 10px;
+				border-radius: 4px;
+				font-size: 12px;
+				line-height: 20px;
+			}
+			.geo-banner i.layui-icon {
+				font-size: 13px;
+				line-height: 20px;
+			}
+			.geo-banner-warning {
+				color: #9b6a14;
+				background: #fdf8ee;
+				border: 1px solid #f3e0b5;
+			}
+			.geo-banner-danger {
+				color: #b53c37;
+				background: #fef3f2;
+				border: 1px solid #f5cbc8;
+			}
+			.geo-banner-info {
+				color: #33689e;
+				background: #f4f8fe;
+				border: 1px solid #d8e5f6;
+			}
+			.geo-banner-link {
+				color: var(--geo-accent);
+				text-decoration: underline;
+				margin-left: 2px;
+			}
+			.geo-banner .geo-link-btn {
+				margin-left: auto;
+			}
+			.geo-toolbar {
+				display: flex;
+				align-items: center;
+				flex-wrap: wrap;
+				gap: 10px 12px;
+				margin-bottom: 12px;
+			}
+			.geo-scope-switch {
+				display: inline-flex;
+				align-items: center;
+				background: #f2f4f8;
+				padding: 3px;
+				border-radius: 6px;
+				flex: none;
+			}
+			.geo-scope-btn {
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
+				gap: 4px;
+				border: 0;
+				background: transparent;
+				height: 30px;
+				line-height: 20px;
+				padding: 5px 11px;
+				border-radius: 4px;
+				color: #5b6577;
+				font-size: 13px;
+				cursor: pointer;
+				white-space: nowrap;
+				transition: background-color .15s, color .15s;
+			}
+			.geo-scope-btn:hover:not(:disabled) {
+				color: var(--geo-accent);
+			}
+			.geo-scope-btn.active {
+				background: #fff;
+				color: var(--geo-accent);
+				font-weight: 600;
+				box-shadow: 0 1px 3px rgba(31, 45, 61, .1);
+			}
+			.geo-scope-btn:disabled {
+				cursor: not-allowed;
+				opacity: .65;
+			}
+			.geo-scope-count {
+				display: none;
+				align-items: center;
+				justify-content: center;
+				min-width: 16px;
+				height: 16px;
+				line-height: 1;
+				padding: 0 5px;
+				border-radius: 4px;
+				background: #e6ecf5;
+				color: #5b6577;
+				font-size: 11px;
+				font-weight: 500;
+				flex: none;
+				box-sizing: border-box;
+			}
+			.geo-scope-btn.active .geo-scope-count {
+				background: var(--geo-accent-bg);
+				color: var(--geo-accent);
+			}
+			.geo-scope-count.show {
+				display: inline-flex;
+			}
+			.geo-search-box {
+				position: relative;
+				flex: 1 1 260px;
+				min-width: 200px;
+				max-width: 420px;
+			}
+			.geo-search-box .geo-search-icon {
+				position: absolute;
+				left: 10px;
+				top: 50%;
+				transform: translateY(-50%);
+				font-size: 13px;
+				color: #a2acb9;
+				pointer-events: none;
+			}
+			.geo-search-box .layui-input {
+				height: 36px;
+				line-height: 36px;
+				padding: 0 32px 0 31px;
+				border-radius: 6px;
+				font-size: 13px;
+				box-sizing: border-box;
+			}
+			.geo-search-clear {
+				position: absolute;
+				right: 7px;
+				top: 50%;
+				transform: translateY(-50%);
+				width: 22px;
+				height: 22px;
+				line-height: 20px;
+				padding: 0;
+				border: 0;
+				border-radius: 50%;
+				background: #edf0f5;
+				color: #7a8597;
+				font-size: 15px;
+				cursor: pointer;
+				text-align: center;
+			}
+			.geo-search-clear:hover:not(:disabled) {
+				background: #e1e6ee;
+				color: #445066;
+			}
+			.geo-search-clear:disabled {
+				cursor: not-allowed;
+				opacity: .6;
+			}
+			.geo-preset-group {
+				display: flex;
+				align-items: center;
+				flex-wrap: wrap;
+				gap: 6px;
+				margin-left: auto;
+			}
+			.geo-preset-label {
+				font-size: 12px;
+				color: #8b95a5;
+				white-space: nowrap;
+				margin-right: 2px;
+			}
+			.geo-preset-btn {
+				height: 32px;
+				line-height: 30px;
+				padding: 0 10px;
+				font-size: 12px;
+				border-radius: 4px;
+			}
+			.geo-preset-btn.active {
+				border-color: var(--geo-accent);
+				background-color: var(--geo-accent-bg);
+				color: var(--geo-accent);
+			}
+			/* Pear 主题会在运行时动态注入 .pear-btn:hover（主题色），这里用更高优先级统一为 accent 色 */
+			.geo-preset-group .geo-preset-btn:hover {
+				border-color: var(--geo-accent);
+				background-color: var(--geo-accent-soft);
+				color: var(--geo-accent);
+			}
+			.geo-preset-group .geo-preset-btn.active:hover {
+				border-color: var(--geo-accent);
+				background-color: var(--geo-accent-bg);
+				color: var(--geo-accent);
+			}
+			.geo-link-btn {
+				border: 0;
+				background: transparent;
+				color: var(--geo-accent);
+				cursor: pointer;
+				font-size: 12px;
+				padding: 0;
+				line-height: 20px;
+			}
+			.geo-link-btn:hover:not(:disabled) {
+				color: var(--geo-accent);
+				text-decoration: underline;
+			}
+			.geo-link-btn:disabled {
+				color: #b8c0cc;
+				cursor: not-allowed;
+				text-decoration: none;
+			}
+			/* 与状态标签同尺寸，但用主题色描边+填充表示可操作 */
+			.geo-inherit-btn {
+				display: inline-flex;
+				align-items: center;
+				height: 22px;
+				padding: 0 8px;
+				border: 1px solid var(--geo-accent);
+				border-radius: 4px;
+				background: var(--geo-accent-soft);
+				color: var(--geo-accent);
+				cursor: pointer;
+				font-size: 12px;
+				line-height: 20px;
+				box-sizing: border-box;
+			}
+			.geo-inherit-btn:hover:not(:disabled) {
+				background: var(--geo-accent);
+				color: #fff;
+				text-decoration: none;
+			}
+			.geo-inherit-btn:disabled {
+				border-color: #d9e0ea;
+				background: #f7f9fc;
+			}
+			.geo-selected {
+				border: 1px solid #e8ecf3;
+				background: #fafbfd;
+				border-radius: 8px;
+				padding: 9px 12px;
+				margin-bottom: 8px;
+			}
+			.geo-selected-head {
+				display: flex;
+				align-items: center;
+			}
+			.geo-selected-title {
+				font-size: 13px;
+				color: #3b4758;
+				line-height: 22px;
+			}
+			.geo-selected-title strong {
+				color: var(--geo-accent);
+				font-size: 14px;
+				padding: 0 2px;
+			}
+			.geo-selected-off {
+				margin-left: 6px;
+				color: #b97716;
+				font-size: 12px;
+			}
+			.geo-chips {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 6px;
+				margin-top: 7px;
+			}
+			.geo-chips-empty {
+				color: #93a0b1;
+				font-size: 12px;
+				line-height: 24px;
+			}
+			.geo-chip {
+				display: inline-flex;
+				align-items: center;
+				gap: 3px;
+				height: 24px;
+				padding: 0 3px 0 8px;
+				border-radius: 4px;
+				background: #eef5ff;
+				border: 1px solid #cfe3ff;
+				color: #1f5fa8;
+				font-size: 12px;
+				white-space: nowrap;
+				max-width: 220px;
+				box-sizing: border-box;
+			}
+			.geo-chip.province {
+				background: #eef9f1;
+				border-color: #cdebcf;
+				color: #1d7a3c;
+			}
+			.geo-chip-name {
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
+			.geo-chip-remove {
+				border: 0;
+				background: transparent;
+				color: inherit;
+				width: 18px;
+				height: 18px;
+				line-height: 16px;
+				padding: 0;
+				border-radius: 50%;
+				font-size: 15px;
+				cursor: pointer;
+				flex: none;
+				opacity: .75;
+			}
+			.geo-chip-remove:hover:not(:disabled) {
+				opacity: 1;
+				background: rgba(31, 45, 61, .1);
+			}
+			.geo-chip-remove:disabled {
+				cursor: not-allowed;
+				opacity: .4;
+			}
+			.geo-chip-more {
+				height: 24px;
+				line-height: 22px;
+				padding: 0 6px;
+				border: 1px dashed #c6d4e6;
+				border-radius: 12px;
+				background: #fff;
+				color: #5b6577;
+				font-size: 12px;
+				cursor: pointer;
+			}
+			.geo-chip-more:hover:not(:disabled) {
+				border-color: #9dc4f5;
+				color: var(--geo-accent);
+			}
+			.geo-chip-more:disabled {
+				cursor: not-allowed;
+				opacity: .55;
+			}
+
+			/* 国家/地区 tab 与省份网格：保持原有 4 列布局 */
+			.geo-tab-wrap {
+				position: relative;
+			}
+			.geo-tab-wrap .layui-tab {
+				margin: 0;
+			}
+			.geo-tab-wrap .layui-tab-title {
+				display: flex;
+				flex-wrap: nowrap;
+				overflow-x: auto;
+				overflow-y: hidden;
+				border-bottom: 1px solid #e6e9ef;
+				padding-right: 102px;
+				box-sizing: border-box;
+				scrollbar-width: none;
+			}
+			.geo-tab-wrap .layui-tab-title::-webkit-scrollbar {
+				display: none;
+			}
+			.geo-tab-wrap .layui-tab-title li {
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
+				gap: 4px;
+				flex: 0 0 auto;
+				width: 84px;
+				padding: 0 6px;
+				line-height: 40px;
+				text-align: center;
+				white-space: nowrap;
+				box-sizing: border-box;
+			}
+			.geo-tab-wrap .layui-tab-title li .geo-tab-count {
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
+				flex: none;
+				width: 26px;
+				height: 16px;
+				line-height: 1;
+				border-radius: 4px;
+				background: var(--geo-accent);
+				color: #fff;
+				font-size: 11px;
+				font-weight: 500;
+				text-align: center;
+				visibility: hidden;
+				box-sizing: border-box;
+			}
+			.geo-tab-wrap .layui-tab-title li .geo-tab-count.show {
+				visibility: visible;
+			}
+			.geo-tab-tools {
+				position: absolute;
+				right: 0;
+				top: 5px;
+				z-index: 3;
+				height: 31px;
+				display: flex;
+				align-items: center;
+				padding-left: 12px;
+				background: #fff;
+				white-space: nowrap;
+			}
+			.geo-tab-tools .layui-form-checkbox[lay-skin=primary] {
+				margin-top: 0;
+				padding-left: 22px;
+				padding-right: 0;
+			}
+			.geo-tab-tools .layui-form-checkbox[lay-skin=primary] > div {
+				font-size: 13px;
+				color: #4a5668;
+				padding-right: 0;
+				line-height: 18px;
+			}
+			.geo-tab-tools .layui-form-checkbox[lay-skin=primary] > i {
+				width: 16px;
+				height: 16px;
+				line-height: 14px;
+				left: 0;
+			}
+			#chooseAll + .layui-form-checkbox.is-indeterminate > i,
+			#chooseAllProvinces + .layui-form-checkbox.is-indeterminate > i {
+				border-color: var(--geo-accent) !important;
+				background-color: var(--geo-accent) !important;
+				color: #fff !important;
+			}
+			#chooseAll + .layui-form-checkbox.is-indeterminate > i::before,
+			#chooseAllProvinces + .layui-form-checkbox.is-indeterminate > i::before {
+				content: "";
+				display: block;
+				width: 8px;
+				height: 2px;
+				margin: 6px auto 0;
+				background: #fff;
+				border-radius: 1px;
+			}
+			.geo-tab-wrap .layui-tab-content {
+				padding: 14px 0 0;
+			}
+			.geo-grid {
+				padding-top: 2px;
+			}
+			.geo-grid .geo-item-col {
+				margin-bottom: 4px;
+				min-width: 0;
+			}
+			/* 4 列固定布局：超长国家名省略显示，完整名称通过 title 悬停查看 */
+			.geo-grid .layui-form-checkbox {
+				display: flex;
+				align-items: center;
+				width: 100%;
+				max-width: 100%;
+				margin-right: 0;
+				padding: 3px 8px 3px 0;
+				border-radius: 4px;
+				box-sizing: border-box;
+				transition: background-color .12s;
+			}
+			.geo-grid .layui-form-checkbox:hover:not(.layui-checkbox-disabled) {
+				background: #f5f9fe;
+			}
+			/* primary 皮肤的图标默认绝对定位在 top:0，改为流内 flex 子项与文字垂直居中 */
+			.geo-grid .layui-form-checkbox > i {
+				position: static;
+				flex: none;
+				order: -1;
+				margin: 0 7px 0 0;
+			}
+			.geo-grid .layui-form-checkbox > div {
+				flex: 1 1 auto;
+				min-width: 0;
+				margin-top: 0;
+				padding-right: 0;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+				box-sizing: border-box;
+			}
+			.geo-province-head {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 10px;
+				flex-wrap: wrap;
+				padding: 2px 0 10px;
+				border-bottom: 1px solid #e6e9ef;
+				margin-bottom: 12px;
+			}
+			.geo-panel-title {
+				font-size: 13px;
+				font-weight: 600;
+				color: #3b4758;
+			}
+			.geo-panel-hint {
+				font-size: 12px;
+				font-weight: 400;
+				color: #8b95a5;
+				margin-left: 4px;
+			}
+
+			/* 搜索结果 */
+			.geo-search-panel {
+				border: 1px solid #e4e9f1;
+				border-radius: 8px;
+				padding: 12px;
+				background: #fff;
+			}
+			.geo-search-summary {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 10px;
+				flex-wrap: wrap;
+				font-size: 12px;
+				color: #5b6577;
+				line-height: 20px;
+				margin-bottom: 10px;
+			}
+			.geo-search-summary strong {
+				color: var(--geo-accent);
+				padding: 0 2px;
+			}
+			.geo-search-tip {
+				color: #9aa4b2;
+			}
+			.geo-search-list {
+				display: grid;
+				grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+				gap: 8px;
+				max-height: 430px;
+				overflow-y: auto;
+				padding-right: 3px;
+			}
+			.geo-result-item {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				width: 100%;
+				min-height: 42px;
+				padding: 6px 9px;
+				border: 1px solid #e8ecf3;
+				border-radius: 6px;
+				background: #fff;
+				cursor: pointer;
+				text-align: left;
+				box-sizing: border-box;
+				font-family: inherit;
+				transition: border-color .15s, background-color .15s;
+			}
+			.geo-result-item:hover:not(:disabled) {
+				border-color: var(--geo-accent);
+				background: var(--geo-accent-soft);
+			}
+			.geo-result-item.selected {
+				border-color: var(--geo-accent);
+				background: var(--geo-accent-bg);
+			}
+			.geo-result-item:disabled {
+				cursor: not-allowed;
+				opacity: .65;
+			}
+			.geo-result-check {
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
+				width: 16px;
+				height: 16px;
+				border: 1px solid #cfd8e3;
+				border-radius: 3px;
+				background: #fff;
+				flex: none;
+				box-sizing: border-box;
+			}
+			.geo-result-item.selected .geo-result-check {
+				background: var(--geo-accent);
+				border-color: var(--geo-accent);
+			}
+			.geo-result-item.selected .geo-result-check::after {
+				content: "";
+				width: 4px;
+				height: 8px;
+				border: solid #fff;
+				border-width: 0 2px 2px 0;
+				transform: rotate(45deg);
+				margin-top: -2px;
+			}
+			.geo-result-text {
+				display: flex;
+				flex-direction: column;
+				gap: 1px;
+				min-width: 0;
+				flex: 1 1 auto;
+			}
+			.geo-result-name {
+				font-size: 13px;
+				color: #263445;
+				line-height: 18px;
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
+			.geo-result-meta {
+				display: flex;
+				align-items: center;
+				gap: 5px;
+				font-size: 11px;
+				color: #8b95a5;
+				line-height: 16px;
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
+			.geo-code-pill {
+				display: inline-block;
+				padding: 0 4px;
+				border-radius: 2px;
+				background: #f0f3f7;
+				color: #5b6577;
+				font-family: Consolas, Monaco, monospace;
+				font-size: 10px;
+				line-height: 15px;
+			}
+			.geo-search-empty {
+				padding: 26px 10px;
+				text-align: center;
+				color: #8b95a5;
+				font-size: 13px;
+				line-height: 24px;
+			}
+
+			/* 悬浮保存栏：改为与卡片同宽的吸底条，仅在存在未保存修改或保存流程进行中时显示 */
+			.geo-save-bar {
+				display: none;
+				position: sticky;
+				bottom: 0;
+				z-index: 20;
+				align-items: center;
+				justify-content: space-between;
+				flex-wrap: wrap;
+				gap: 8px 14px;
+				margin: 0;
+				padding: 10px 15px;
+				background: #fff;
+				border-top: 1px solid #e3e9f2;
+				box-shadow: 0 -3px 8px rgba(31, 45, 61, .05);
+				box-sizing: border-box;
+			}
+			.geo-save-bar.show {
+				display: flex;
+				animation: geo-save-bar-in .16s ease-out;
+			}
+			@keyframes geo-save-bar-in {
+				from { opacity: 0; transform: translateY(6px); }
+				to { opacity: 1; transform: translateY(0); }
+			}
+			.geo-save-info {
+				font-size: 12px;
+				color: #7a8597;
+				line-height: 20px;
+				min-width: 0;
+			}
+			.geo-save-status.is-dirty {
+				color: #b97716;
+				font-weight: 500;
+			}
+			.geo-save-status.is-error {
+				color: #cf4a45;
+				font-weight: 500;
+			}
+			.geo-save-status.is-ok {
+				color: #1a8f55;
+			}
+			.geo-save-impact {
+				display: none;
+				font-size: 12px;
+				line-height: 20px;
+				color: #7a8597;
+			}
+			.geo-save-impact.show {
+				display: block;
+			}
+			.geo-save-impact.risk {
+				color: #b97716;
+			}
+			.geo-save-actions {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				flex: none;
+			}
+			.geo-save-actions .pear-btn {
+				height: 32px;
+				line-height: 30px;
+				padding: 0 14px;
+				font-size: 13px;
+			}
+			.geo-save-actions .pear-btn[disabled] {
+				cursor: not-allowed;
+				opacity: .55;
+			}
+			.geo-btn-spinner {
+				display: inline-block;
+				width: 12px;
+				height: 12px;
+				margin-right: 4px;
+				border: 2px solid rgba(255, 255, 255, .45);
+				border-top-color: #fff;
+				border-radius: 50%;
+				vertical-align: -2px;
+				animation: geo-spin .7s linear infinite;
+			}
+			@keyframes geo-spin {
+				to { transform: rotate(360deg); }
+			}
+
+			/* 保存前风险确认弹窗内容 */
+			.geo-confirm {
+				padding: 14px 18px 6px;
+				font-size: 13px;
+				color: #3b4758;
+				line-height: 22px;
+			}
+			.geo-confirm-summary {
+				padding: 9px 11px;
+				background: #f7f9fc;
+				border-radius: 5px;
+				border: 1px solid #e8ecf3;
+				margin-bottom: 10px;
+			}
+			.geo-confirm-summary b {
+				color: var(--geo-accent);
+			}
+			.geo-confirm-item {
+				display: flex;
+				align-items: flex-start;
+				gap: 6px;
+				margin: 6px 0;
+				padding: 7px 10px;
+				border-radius: 4px;
+			}
+			.geo-confirm-item.warning {
+				color: #9b6a14;
+				background: #fdf8ee;
+				border: 1px solid #f3e0b5;
+			}
+			.geo-confirm-item.danger {
+				color: #b53c37;
+				background: #fef3f2;
+				border: 1px solid #f5cbc8;
+			}
+			.geo-confirm-item.info {
+				color: #33689e;
+				background: #f4f8fe;
+				border: 1px solid #d8e5f6;
+			}
+			.geo-confirm-impact {
+				margin: 8px 0;
+				padding: 8px 10px;
+				background: #f7f9fc;
+				border-radius: 4px;
+				color: #4a5668;
+			}
+			.geo-confirm-impact strong {
+				color: #cf4a45;
+			}
+			.geo-confirm-note {
+				margin-top: 8px;
+				color: #8b95a5;
+				font-size: 12px;
+			}
+			.layui-layer.geo-confirm-layer {
+				max-width: calc(100vw - 32px);
+				border-radius: 6px;
 			}
 		</style>
 	</head>
@@ -35,7 +938,7 @@
 							</div>
 							<div class="layui-col-md12" id="globalWafTip" style="display:none;">
 								<blockquote class="layui-elem-quote" style="color:#e6a23c;line-height:24px;margin:10px 0 0;">
-									全局 WAF 已关闭，当前站点的 IP 黑白名单设置不生效，开关暂不可修改，请先在「全局设置」中开启 WAF。
+									全局 WAF 已关闭，当前站点的 IP 黑白名单与地域封禁设置不生效，开关及名单暂不可修改，请先在「全局设置」中开启 WAF。
 								</blockquote>
 							</div>
 						</div>
@@ -73,11 +976,100 @@
 		</div>
 		<div class="layui-row layui-col-space10 layui-form" lay-filter="filter-form-geoip">
 			<div class="layui-col-md12">
-				<div class="layui-card">
-					<div class="layui-card-header">地域级IP黑名单</div>
-					<div class="layui-card-body">
-						<div class="layui-row layui-col-space10">
-							<div class="layui-col-md12" id="id-tab-geoip"></div>
+				<div class="layui-card" id="geo-card">
+					<div class="layui-card-header geo-card-header">
+						<div class="geo-title-group">
+							<span class="geo-card-title">地域级IP黑名单</span>
+							<span class="geo-badge geo-badge-off" id="geo-status-badge">加载中</span>
+							<span class="geo-scope-tag" id="geo-scope-tag" style="display:none;">跟随全局</span>
+							<button type="button" class="geo-link-btn geo-inherit-btn" id="geo-inherit-btn" style="display:none;">切换为跟随全局</button>
+						</div>
+						<div class="geo-header-right">
+							<span class="geo-db-chip" id="geo-db-chip" style="display:none;"></span>
+							<div class="geo-switch-wrap">
+								<span class="geo-switch-label">启用地域封禁</span>
+								<input type="checkbox" name="geoState" id="geo-enable-state" lay-skin="switch" lay-filter="geo-enable-state" title="ON|OFF" />
+							</div>
+						</div>
+					</div>
+					<div class="layui-card-body geo-card-body">
+						<div class="geo-desc">
+							按国家/地区或中国省级行政区拦截访问，命中后记录为「地域封禁」。独立开关，不受 IP 黑名单影响；IP 白名单始终优先放行，全局 WAF 关闭时自动停用。
+						</div>
+						<div class="geo-banner geo-banner-danger" id="geo-load-error" style="display:none;">
+							<i class="layui-icon layui-icon-close-fill"></i>
+							<span id="geo-load-error-text">配置加载失败，请重试。</span>
+							<button type="button" class="geo-link-btn" id="geo-retry-load-btn">重新加载</button>
+						</div>
+						<div class="geo-banner geo-banner-warning" id="geo-db-banner" style="display:none;">
+							<i class="layui-icon layui-icon-tips"></i>
+							<span id="geo-db-banner-text"></span>
+							<a class="geo-banner-link" href="../system/system.html" target="_blank">前往系统设置</a>
+						</div>
+						<div class="geo-banner geo-banner-info" id="geo-inherit-banner" style="display:none;">
+							<i class="layui-icon layui-icon-tips"></i>
+							<span id="geo-inherit-banner-text"></span>
+						</div>
+						<div class="geo-toolbar">
+							<div class="geo-scope-switch" id="geo-scope-switch">
+								<button type="button" class="geo-scope-btn active" data-scope="country">国家/地区<span class="geo-scope-count" id="geo-scope-country-count"></span></button>
+								<button type="button" class="geo-scope-btn" data-scope="province">中国省级行政区<span class="geo-scope-count" id="geo-scope-province-count"></span></button>
+							</div>
+							<div class="geo-search-box">
+								<i class="layui-icon layui-icon-search geo-search-icon"></i>
+								<input type="text" id="geo-search-input" class="layui-input" autocomplete="off" placeholder="搜索：中文 / 拼音 / 首字母 / 英文 / 代码" />
+								<button type="button" class="geo-search-clear" id="geo-search-clear" title="清空搜索" style="display:none;">×</button>
+							</div>
+							<div class="geo-preset-group" id="geo-preset-group">
+								<span class="geo-preset-label">快捷方案</span>
+								<button type="button" class="pear-btn pear-btn-sm geo-preset-btn" data-preset="block-overseas" title="封禁境外国家/地区（保留中国大陆及港澳台），并开启地域封禁">封禁境外</button>
+								<button type="button" class="pear-btn pear-btn-sm geo-preset-btn" data-preset="allow-mainland" title="封禁中国大陆以外的所有地区（含港澳台），仅允许中国大陆访问，并开启地域封禁">仅允许中国大陆</button>
+								<button type="button" class="pear-btn pear-btn-sm geo-preset-btn" data-preset="clear" title="清空所有已选地区">清空</button>
+							</div>
+						</div>
+						<div class="geo-selected" id="geo-selected">
+							<div class="geo-selected-head">
+								<div class="geo-selected-title">
+									<span id="geo-selected-label">已选择</span> <strong id="geo-selected-count">0</strong> 个地区<span class="geo-selected-off" id="geo-selected-off" style="display:none;">（当前未启用，仅保存名单）</span>
+								</div>
+							</div>
+							<div class="geo-chips" id="geo-selected-chips">
+								<span class="geo-chips-empty">正在加载地区数据...</span>
+							</div>
+						</div>
+						<div id="geo-country-panel">
+							<div class="layui-tab layui-tab-brief geo-tab-wrap" lay-filter="filter-tab-geoip" lay-unauto>
+								<ul class="layui-tab-title" id="geo-tab-title"></ul>
+								<div class="geo-tab-tools" id="geo-country-tools">
+									<input type="checkbox" id="chooseAll" lay-filter="chooseAll" lay-skin="primary" title="全选本组" />
+								</div>
+								<div class="layui-tab-content" id="geo-tab-content"></div>
+							</div>
+						</div>
+						<div id="geo-province-panel" style="display:none;">
+							<div class="geo-province-head">
+								<div class="geo-panel-title">中国省级行政区<span class="geo-panel-hint">含港澳台；仅封禁所选省份，不影响其他省份</span></div>
+								<input type="checkbox" id="chooseAllProvinces" lay-filter="chooseAllProvinces" lay-skin="primary" title="全选全部省份" />
+							</div>
+							<div class="geo-grid" id="geo-province-grid"></div>
+						</div>
+						<div class="geo-search-panel" id="geo-search-panel" style="display:none;">
+							<div class="geo-search-summary">
+								<span id="geo-search-summary"></span>
+								<span class="geo-search-tip">跨分组搜索，结果可直接勾选</span>
+							</div>
+							<div class="geo-search-list" id="geo-search-list"></div>
+							<div class="geo-search-empty" id="geo-search-empty" style="display:none;"></div>
+						</div>
+					</div>
+					<div class="geo-save-bar" id="geo-save-bar">
+						<div class="geo-save-info">
+							<span class="geo-save-status" id="geo-save-status">正在加载配置...</span>
+							<span class="geo-save-impact" id="geo-save-impact"></span>
+						</div>
+						<div class="geo-save-actions">
+							<button type="button" class="pear-btn pear-btn-sm" id="geo-reset-btn" disabled>取消修改</button>
+							<button type="button" class="pear-btn pear-btn-primary pear-btn-sm" id="geo-save-btn" disabled>保存设置</button>
 						</div>
 					</div>
 				</div>
@@ -99,289 +1091,1786 @@
 		<script type="text/html" id="iplist_bar">
 			<button class="pear-btn pear-btn-primary pear-btn-xs" lay-event="edit"><i class="layui-icon layui-icon-edit"></i></button>
 		</script>
-		<script type="text/html" id="iplist_state">
-			<input type="checkbox" name="state" value="{{= d.id }}" lay-skin="switch" lay-filter="iplist_switch_status" title="ON|OFF" {{= d.state == "on" ? "checked" : "" }} />
-		</script>
 
 		<script src="../../component/layui/layui.js"></script>
 		<script src="../../component/pear/pear.js"></script>
 		<script src="../../js/site.js"></script>
-		
+
 		<script>
-			layui.use(['form','table','util','jquery','popup','element'], function() {
+			layui.use(['form','table','jquery','popup','element'], function() {
 				var table = layui.table;
 				var form = layui.form;
-				var util = layui.util;
-				var element = layui.element
+				var element = layui.element;
 				var $ = layui.$;
 				var popup = layui.popup;
 				var layer = layui.layer;
 
-				var currentTabId;
-				var disallowArray;
+				var COUNTRY_CODE_RE = /^[A-Z]{2}$/;
+				var PROVINCE_CODE_RE = /^CN-[A-Z]{2}$/;
+				var CHIP_LIMIT = 8;
+				var GEO_IMPACT_TIMEOUT = 6000;
+				var GEO_SAVE_TIMEOUT = 30000;
+				// 启用状态下预计拦截请求占比超过该阈值（%）时，保存前弹确认
+				var GEO_RISK_RATIO = 30;
+				// 港澳台在国家/地区数据集与省级数据集中都存在，预设与风险提示需要单独识别
+				var HMT_COUNTRY_CODES = { HK: true, MO: true, TW: true };
+				var HMT_PROVINCE_CODES = { 'CN-HK': true, 'CN-MO': true, 'CN-TW': true };
 
-				// 全局 WAF 关闭时禁用站点级开关，避免改了配置却不生效
-				function applySiteLock(globalWafOff) {
-					var locked = !!globalWafOff && $('#site').val() !== '0';
-					$('#globalWafTip').toggle(locked);
-					$('#id-whiteip-state, #id-blackip-state, #chooseAll, :checkbox[name="geoip_disallow_country"]')
-						.prop('disabled', locked);
-					form.render(null, 'filter-ip');
-					form.render('checkbox', 'filter-form-geoip');
+				var state = {
+					dataReady: false,
+					dataLoading: false,
+					loaded: false,
+					loading: false,
+					saving: false,
+					preparingSave: false,
+					inheriting: false,
+					confirmOpen: false,
+					ipSwitchBusy: false,
+					ipListSaving: false,
+					ipTableRendered: false,
+					loadSeq: 0,
+					loadError: '',
+					dataError: '',
+					saveError: '',
+					impact: null,
+					globalWafOff: false,
+					inherited: false,
+					siteId: '0',
+					geoipDb: null,
+					baseline: { state: 'off', countries: [], provinces: [] },
+					draft: { state: 'off', countries: {}, provinces: {} },
+					tabs: [],
+					countryGroups: {},
+					countryByCode: {},
+					provinceByCode: {},
+					allCountryCodes: [],
+					allProvinceCodes: [],
+					allRecords: [],
+					tab: 'A',
+					scope: 'country',
+					search: '',
+					lastSearchQuery: null,
+					chipsExpanded: false
+				};
+
+				function trimStr(value) {
+					return String(value === null || value === undefined ? '' : value).replace(/^\s+|\s+$/g, '');
 				}
 
-				// 切换域名
-				form.on('select(filter-site)', function(data) {
-					if (data.value == 0) {
-						$('#id-div-iplist').show();
-					} else {
-						$('#id-div-iplist').hide();
+				function escapeHtml(value) {
+					return String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, function(ch) {
+						if (ch === '&') return '&amp;';
+						if (ch === '<') return '&lt;';
+						if (ch === '>') return '&gt;';
+						if (ch === '"') return '&quot;';
+						return '&#39;';
+					});
+				}
+
+				function uniqueSortedCodes(list, pattern) {
+					var seen = {};
+					var result = [];
+					if (Array.isArray(list)) {
+						$.each(list, function(_, raw) {
+							if (typeof raw !== 'string') {
+								return;
+							}
+							var code = raw.toUpperCase();
+							if (pattern.test(code) && !seen[code]) {
+								seen[code] = true;
+								result.push(code);
+							}
+						});
 					}
-					getSiteConfig();
-				});
-
-				function getSiteConfig() {
-					$.get('/ip/filter/config/get', {siteId : $('#site').val()}, function(res) {
-						if (res && res.data) {
-							config = JSON.parse(res.data);
-
-							$('#id-whiteip-state').prop('checked', config.whiteIP.state == 'on' ? true : false);
-							$('#id-blackip-state').prop('checked', config.blackIP.state == 'on' ? true : false);
-
-							$(":checkbox[name='geoip_disallow_country']").prop('checked', false);
-							var disallowCountrys = config.disallowCountrys;
-							if (Array.isArray(disallowCountrys)) {
-								$.each(disallowCountrys, function(idx, val) {
-									$(":checkbox[name='geoip_disallow_country'][value='" + val + "']").prop('checked', true);
-								});
-							}
-
-							form.render('checkbox', 'filter-form-geoip');
-							form.render(null, 'filter-ip');
-							applySiteLock(res.globalWafOff);
-						}
-					}, "json");
+					result.sort();
+					return result;
 				}
 
-				function initCountries() {
-					// 加载国家和地区
-					$.get('/admin/data/countries.json', function(res) {
-							if (res) {
-								var html = '<div class="layui-tab layui-tab-brief" lay-filter="filter-tab-geoip"><ul class="layui-tab-title">';
-								html += '<input type="checkbox" id="chooseAll" lay-filter="chooseAll" title="全选">';
-								var lis = '';
-								var items = '';
-								$.each(res, function(key, value) {
-									lis +='<li lay-id="' + key + '" style="min-width: 50px;">'+ key + '</li>';
-									items += '<div class="layui-tab-item" id="item' + key + '">';
+				function listToMap(list) {
+					var map = {};
+					$.each(list || [], function(_, code) {
+						map[code] = true;
+					});
+					return map;
+				}
 
-									$.each(value, function(idx, v) {
-										if (idx == 0) {
-											items += '<div class="layui-row layui-col-space10">';
-										} else if (idx % 4 == 0) {
-											items += '</div><div class="layui-row layui-col-space10">';
-										}
-										items += '<div class="layui-col-md3">';
-										items += '<input type="checkbox" name="geoip_disallow_country" lay-filter="geoipCountry" value="' + v.iso_code + '" title="' + v.name_cn + '" />';
-										items += '</div>';
-										if (idx == value.length - 1) {
-											var left = 4 - value.length % 4;
-											// 如果最后一行不够4个，补齐4列
-											if (left > 0 && left < 4) {
-												items += '<div class="layui-col-md' + left * 3 + '"></div>';
-											}
-											items += '</div>';
-										}
-									});
-									items += '</div>';
-								});
+				function normalizeDraft(draft) {
+					return {
+						state: draft.state === 'on' ? 'on' : 'off',
+						countries: Object.keys(draft.countries || {}).filter(function(code) {
+							return !!draft.countries[code] && COUNTRY_CODE_RE.test(code);
+						}).sort(),
+						provinces: Object.keys(draft.provinces || {}).filter(function(code) {
+							return !!draft.provinces[code] && PROVINCE_CODE_RE.test(code);
+						}).sort()
+					};
+				}
 
-								html += lis;
-								html += '<div class="btn-save" style="float:right;display:none;"><button type="submit" class="pear-btn pear-btn-primary pear-btn-sm" lay-submit lay-filter="filter-geoip-save">保存</button></div>';
-								html += '</ul><div class="layui-tab-content">';
-								html += items;
-								html += '</div></div>';
+				function isSiteLocked() {
+					return !!(state.globalWafOff && state.siteId !== '0');
+				}
 
-								$('#id-tab-geoip').html(html);
-								form.render('checkbox', 'filter-form-geoip');
+				// 写配置或保存确认流程进行中：禁止所有会修改页面状态的操作，避免并发写与快照不一致
+				function isBusy() {
+					return state.saving || state.preparingSave || state.inheriting || state.confirmOpen || state.ipSwitchBusy;
+				}
 
-								currentTabId = 'A';
-								element.render('tab', 'filter-tab-geoip');
-								element.tabChange('filter-tab-geoip', currentTabId);
-								element.on('tab(filter-tab-geoip)', function(data){
-									var id = $(this).attr('lay-id');
-									if (currentTabId != id) {
-										$("#chooseAll").prop('checked', false);
-										form.render('checkbox', 'filter-form-geoip');
-									}
-									currentTabId = $(this).attr('lay-id');
-								});
+				// 地域封禁区域的操作拦截（含 ipSwitchBusy）；视觉禁用另走 isGeoVisuallyLocked/isIpVisuallyLocked
+				function isInteractionLocked() {
+					return !state.loaded || !state.dataReady || state.loading || state.dataLoading || isBusy() || isSiteLocked();
+				}
 
-								// 全选按钮点击事件
-								form.on('checkbox(chooseAll)', function(data) {
-									var checked = data.elem.checked;
-									var countries = $('#item' + currentTabId).find(':checkbox[name="geoip_disallow_country"]');
-									if (checked) {
-										countries.each(function() {
-											$(this).prop('checked', true);
-										});
-									} else {
-										countries.each(function() {
-											$(this).prop('checked', false);
-										});
-									}
-									form.render('checkbox', 'filter-form-geoip');
-									$('#id-tab-geoip .btn-save').show();
-								});
+				// IP 黑白名单开关的操作拦截只依赖配置加载，地区数据加载失败时仍可正常使用
+				function isIpLocked() {
+					return state.loading || isBusy() || isSiteLocked();
+				}
 
-								// 勾选变更后显示保存按钮
-								form.on('checkbox(geoipCountry)', function() {
-									$('#id-tab-geoip .btn-save').show();
-								});
+				// 视觉禁用不包含 ipSwitchBusy：开关保存期间控件保持可用外观，重复操作由事件拦截，避免禁用样式闪烁
+				function isVisualLock() {
+					return state.saving || state.preparingSave || state.inheriting || state.confirmOpen;
+				}
 
-								// 保存地域级IP黑名单设置
-								form.on('submit(filter-geoip-save)', function(data) {
-									var $saveBar = $(data.elem).closest('.btn-save');
-									var arr = [];
-									$(':checkbox[name="geoip_disallow_country"]:checked').each(function() {
-										arr.push($(this).val());
-									});
+				function isGeoVisuallyLocked() {
+					return !state.loaded || !state.dataReady || state.loading || state.dataLoading || isVisualLock() || isSiteLocked();
+				}
 
-									var param = {siteId: $('#site').val(), countries: JSON.stringify(arr)}
-									$.post('/ip/filter/rule/geo/update', param, function(data) {
-										if (data && data.code == 200) {
-											$saveBar.hide();
-											popup.success("已保存");
-											return true;
-										} else {
-											popup.failure(data.msg);
-											return false;
-										}
-									}, "json");
+				function isIpVisuallyLocked() {
+					return state.loading || isVisualLock() || isSiteLocked();
+				}
 
-									return false;
-								});
+				function isDirty() {
+					if (!state.loaded) {
+						return false;
+					}
+					var current = normalizeDraft(state.draft);
+					var base = state.baseline;
+					return current.state !== base.state ||
+						current.countries.join(',') !== base.countries.join(',') ||
+						current.provinces.join(',') !== base.provinces.join(',');
+				}
+
+				function mapForKind(kind) {
+					return kind === 'province' ? state.draft.provinces : state.draft.countries;
+				}
+
+				function isSelectedCode(kind, code) {
+					return !!mapForKind(kind)[code];
+				}
+
+				function setSelected(kind, code, selected) {
+					var map = mapForKind(kind);
+					if (selected) {
+						map[code] = true;
+					} else {
+						delete map[code];
+					}
+				}
+
+				// ---------- 数据与静态结构 ----------
+				function buildGeoData(countryGroups, provinceList) {
+					state.tabs = [];
+					state.countryGroups = {};
+					state.countryByCode = {};
+					state.provinceByCode = {};
+					state.allCountryCodes = [];
+					state.allProvinceCodes = [];
+					state.allRecords = [];
+					var order = 0;
+
+					$.each(countryGroups || {}, function(tabKey, list) {
+						if (!Array.isArray(list)) {
+							return;
+						}
+						state.tabs.push(tabKey);
+						state.countryGroups[tabKey] = [];
+						$.each(list, function(_, item) {
+							var code = String((item && item.iso_code) || '').toUpperCase();
+							if (!COUNTRY_CODE_RE.test(code) || state.countryByCode[code]) {
+								return;
 							}
-					}, "json");
+							var rec = {
+								kind: 'country',
+								code: code,
+								name_cn: String(item.name_cn || code),
+								display_cn: String(item.name_cn || code),
+								name_en: String(item.name_en || ''),
+								pinyin: String(item.pinyin || '').toLowerCase(),
+								initials: String(item.initials || '').toLowerCase(),
+								group: tabKey,
+								order: order++
+							};
+							state.countryByCode[code] = rec;
+							state.countryGroups[tabKey].push(code);
+							state.allCountryCodes.push(code);
+							state.allRecords.push(rec);
+						});
+					});
+
+					$.each(Array.isArray(provinceList) ? provinceList : [], function(_, item) {
+						var code = String((item && item.code) || '').toUpperCase();
+						if (!PROVINCE_CODE_RE.test(code) || state.provinceByCode[code]) {
+							return;
+						}
+						var pcode = String(item.province_code || code.slice(3)).toUpperCase();
+						var name = String(item.name_cn || code);
+						var display = (pcode === 'HK' || pcode === 'MO' || pcode === 'TW') ? ('中国' + name) : name;
+						var rec = {
+							kind: 'province',
+							code: code,
+							province_code: pcode,
+							name_cn: name,
+							display_cn: display,
+							name_en: String(item.name_en || ''),
+							pinyin: String(item.pinyin || '').toLowerCase(),
+							initials: String(item.initials || '').toLowerCase(),
+							group: 'CN',
+							order: order++
+						};
+						state.provinceByCode[code] = rec;
+						state.allProvinceCodes.push(code);
+						state.allRecords.push(rec);
+					});
+
+					if (!state.countryGroups[state.tab]) {
+						state.tab = state.tabs[0] || 'A';
+					}
+				}
+
+				function buildGridHtml(codes, inputName, filterName, kind) {
+					var items = [];
+					for (var i = 0; i < codes.length; i++) {
+						var code = codes[i];
+						var rec = kind === 'province' ? state.provinceByCode[code] : state.countryByCode[code];
+						if (rec) {
+							items.push({ code: code, rec: rec });
+						}
+					}
+					var html = '';
+					var count = items.length;
+					for (var idx = 0; idx < count; idx++) {
+						var item = items[idx];
+						if (idx % 4 === 0) {
+							html += '<div class="layui-row layui-col-space10">';
+						}
+						html += '<div class="layui-col-md3 geo-item-col">';
+						html += '<input type="checkbox" name="' + inputName + '" lay-filter="' + filterName + '" value="' + escapeHtml(item.code) + '" data-geo-kind="' + kind + '" data-geo-code="' + escapeHtml(item.code) + '" title="' + escapeHtml(item.rec.display_cn || item.rec.name_cn) + '" />';
+						html += '</div>';
+						// 每满 4 个或到末尾时关闭当前行，避免多行相互嵌套
+						if (idx % 4 === 3 || idx === count - 1) {
+							if (idx === count - 1) {
+								var left = 4 - count % 4;
+								if (left > 0 && left < 4) {
+									html += '<div class="layui-col-md' + (left * 3) + '"></div>';
+								}
+							}
+							html += '</div>';
+						}
+					}
+					return html;
+				}
+
+				function buildGeoDom() {
+					var lis = '';
+					var panels = '';
+					$.each(state.tabs, function(_, key) {
+						lis += '<li lay-id="' + escapeHtml(key) + '">' + escapeHtml(key) + '<span class="geo-tab-count" data-tab-count="' + escapeHtml(key) + '"></span></li>';
+						panels += '<div class="layui-tab-item geo-grid" id="item' + escapeHtml(key) + '">' +
+							buildGridHtml(state.countryGroups[key] || [], 'geoip_disallow_country', 'geoipCountry', 'country') +
+							'</div>';
+					});
+					$('#geo-tab-title').html(lis);
+					$('#geo-tab-content').html(panels);
+					$('#geo-province-grid').html(buildGridHtml(state.allProvinceCodes, 'geoip_disallow_province', 'geoipProvince', 'province'));
+
+					element.render('tab', 'filter-tab-geoip');
+					element.tabChange('filter-tab-geoip', state.tab);
+				}
+
+				// ---------- 选择摘要 / 标签角标 / 三态全选 ----------
+				function getSelectedItems() {
+					var items = [];
+					var seen = {};
+					var pushItem = function(kind, code) {
+						var key = kind + ':' + code;
+						if (seen[key]) {
+							return;
+						}
+						seen[key] = true;
+						var rec = kind === 'province' ? state.provinceByCode[code] : state.countryByCode[code];
+						items.push({
+							kind: kind,
+							code: code,
+							name: rec ? (rec.display_cn || rec.name_cn || code) : code
+						});
+					};
+					$.each(state.allCountryCodes, function(_, code) {
+						if (state.draft.countries[code]) {
+							pushItem('country', code);
+						}
+					});
+					$.each(Object.keys(state.draft.countries).sort(), function(_, code) {
+						if (!state.countryByCode[code]) {
+							pushItem('country', code);
+						}
+					});
+					$.each(state.allProvinceCodes, function(_, code) {
+						if (state.draft.provinces[code]) {
+							pushItem('province', code);
+						}
+					});
+					$.each(Object.keys(state.draft.provinces).sort(), function(_, code) {
+						if (!state.provinceByCode[code]) {
+							pushItem('province', code);
+						}
+					});
+					return items;
+				}
+
+				function renderSelected() {
+					var items = getSelectedItems();
+					var total = items.length;
+					var lock = isGeoVisuallyLocked();
+					$('#geo-selected-label').text((state.draft.state === 'on' && total > 0) ? '已封禁' : '已选择');
+					$('#geo-selected-count').text(total);
+					$('#geo-selected-off').toggle(state.draft.state !== 'on');
+
+					var html = [];
+					if (!state.loaded) {
+						var configText = state.loading
+							? '正在加载配置...'
+							: (state.loadError ? (state.loadError + '，请点击上方“重新加载”') : '等待加载...');
+						html.push('<span class="geo-chips-empty">' + escapeHtml(configText) + '</span>');
+					} else if (!state.dataReady) {
+						var dataText = state.dataLoading
+							? '正在加载地区数据...'
+							: (state.dataError ? (state.dataError + '，请点击上方“重新加载”') : '等待地区数据...');
+						html.push('<span class="geo-chips-empty">' + escapeHtml(dataText) + '</span>');
+					} else if (total === 0) {
+						html.push('<span class="geo-chips-empty">未选择任何地区，保存后不会拦截任何请求。</span>');
+					} else {
+						var limit = state.chipsExpanded ? total : Math.min(total, CHIP_LIMIT);
+						for (var i = 0; i < limit; i++) {
+							var item = items[i];
+							html.push('<span class="geo-chip ' + item.kind + '" title="' + escapeHtml(item.name + ' (' + item.code + ')') + '">' +
+								'<span class="geo-chip-name">' + escapeHtml(item.name) + '</span>' +
+								'<button type="button" class="geo-chip-remove" data-kind="' + item.kind + '" data-code="' + escapeHtml(item.code) + '" title="移除" ' + (lock ? 'disabled' : '') + '>×</button>' +
+								'</span>');
+						}
+						if (total > CHIP_LIMIT) {
+							html.push('<button type="button" class="geo-chip-more" id="geo-chips-toggle" ' + (lock ? 'disabled' : '') + '>' +
+								(state.chipsExpanded ? '收起' : ('展开全部（' + total + '）')) + '</button>');
+						}
+					}
+					$('#geo-selected-chips').html(html.join(''));
+				}
+
+				function updateTabBadges() {
+					$.each(state.tabs, function(_, key) {
+						var count = 0;
+						$.each(state.countryGroups[key] || [], function(_, code) {
+							if (state.draft.countries[code]) {
+								count++;
+							}
+						});
+						var $li = $('#geo-tab-title li[lay-id="' + key + '"]');
+						var $badge = $li.find('.geo-tab-count');
+						$badge.text(count > 0 ? String(count) : '').toggleClass('show', count > 0);
+					});
+				}
+
+				function updateScopeCounts() {
+					var countryCount = selectedCountOf('country');
+					var provinceCount = selectedCountOf('province');
+					var $c = $('#geo-scope-country-count');
+					var $p = $('#geo-scope-province-count');
+					$c.text(countryCount > 0 ? String(countryCount) : '').toggleClass('show', countryCount > 0);
+					$p.text(provinceCount > 0 ? String(provinceCount) : '').toggleClass('show', provinceCount > 0);
+				}
+
+				function selectedCountOf(kind) {
+					return Object.keys(mapForKind(kind)).length;
+				}
+
+				function setTriStateProps($checkbox, selected, total) {
+					var all = total > 0 && selected === total;
+					var mixed = selected > 0 && selected < total;
+					$checkbox.prop('checked', all).prop('indeterminate', mixed).data('triState', mixed ? 'mixed' : (all ? 'all' : 'none'));
+				}
+
+				function prepareTriStateProps() {
+					var tabCodes = state.countryGroups[state.tab] || [];
+					var selectedCountries = 0;
+					$.each(tabCodes, function(_, code) {
+						if (state.draft.countries[code]) {
+							selectedCountries++;
+						}
+					});
+					setTriStateProps($('#chooseAll'), selectedCountries, tabCodes.length);
+
+					var selectedProvinces = 0;
+					$.each(state.allProvinceCodes, function(_, code) {
+						if (state.draft.provinces[code]) {
+							selectedProvinces++;
+						}
+					});
+					setTriStateProps($('#chooseAllProvinces'), selectedProvinces, state.allProvinceCodes.length);
+				}
+
+				function applyTriStateClass() {
+					$('#chooseAll, #chooseAllProvinces').each(function() {
+						var mixed = $(this).data('triState') === 'mixed';
+						$(this).next('.layui-form-checkbox').toggleClass('is-indeterminate', mixed);
+					});
+				}
+
+				// ---------- 头部状态 / 提示 / 保存栏 ----------
+				function updateHeaderAndBanners() {
+					var $badge = $('#geo-status-badge');
+					if (!state.loaded) {
+						$badge.attr('class', 'geo-badge geo-badge-off').text(state.loading ? '加载中' : (state.loadError ? '加载失败' : '未加载'));
+					} else if (!state.dataReady && state.dataError) {
+						$badge.attr('class', 'geo-badge geo-badge-off').text('地区数据失败');
+					} else {
+						var on = state.draft.state === 'on';
+						var changed = state.draft.state !== state.baseline.state;
+						var cls = changed ? 'geo-badge-warn' : (on ? 'geo-badge-on' : 'geo-badge-off');
+						$badge.attr('class', 'geo-badge ' + cls).text(changed ? (on ? '保存后启用' : '保存后停用') : (on ? '已启用' : '已停用'));
+					}
+
+					var isSite = state.siteId !== '0';
+					if (!isSite || !state.loaded) {
+						$('#geo-scope-tag').hide();
+						$('#geo-inherit-btn').hide();
+						$('#geo-inherit-banner').hide();
+					} else if (state.inherited) {
+						$('#geo-scope-tag').show().removeClass('custom').text('跟随全局');
+						$('#geo-inherit-btn').hide();
+						$('#geo-inherit-banner-text').text('当前站点继承全局地域封禁配置；修改并保存后将创建站点独立配置，不再跟随全局变化。');
+						$('#geo-inherit-banner').show();
+					} else {
+						$('#geo-scope-tag').show().addClass('custom').text('站点独立配置');
+						$('#geo-inherit-btn').show();
+						$('#geo-inherit-banner').hide();
+					}
+
+					var $dbChip = $('#geo-db-chip');
+					var $dbBanner = $('#geo-db-banner');
+					if (!state.loaded || !state.geoipDb) {
+						$dbChip.hide();
+						$dbBanner.hide();
+					} else {
+						var configured = trimStr(state.geoipDb.configured);
+						if (state.geoipDb.exists) {
+							$dbChip.attr('class', 'geo-db-chip ok')
+								.text('GeoIP 库正常')
+								.attr('title', configured + (state.geoipDb.mtime_text ? ' · 更新于 ' + state.geoipDb.mtime_text : ''))
+								.show();
+							$dbBanner.hide();
+						} else {
+							$dbChip.attr('class', 'geo-db-chip warn')
+								.text(configured ? 'GeoIP 库文件缺失' : 'GeoIP 库未配置')
+								.attr('title', configured || '未配置 GeoIP 数据文件')
+								.show();
+							$('#geo-db-banner-text').text(configured
+								? ('未找到 GeoIP 数据库文件（' + configured + '），地域封禁无法识别来源地区。')
+								: '尚未配置 GeoIP 数据库路径，地域封禁无法识别来源地区。');
+							$dbBanner.show();
+						}
+					}
+
+					var bannerError = state.loadError || state.dataError;
+					if (bannerError) {
+						$('#geo-load-error-text').text(bannerError);
+						$('#geo-load-error').show();
+					} else {
+						$('#geo-load-error').hide();
+					}
+				}
+
+				// 无修改且无保存流程时不展示操作栏，避免常驻空白状态行干扰浏览
+				function shouldShowSaveBar() {
+					if (state.saving || state.preparingSave || state.inheriting || state.confirmOpen || state.saveError) {
+						return true;
+					}
+					return !!(state.loaded && state.dataReady && isDirty());
+				}
+
+				function updateSaveBar() {
+					var $status = $('#geo-save-status');
+					var $save = $('#geo-save-btn');
+					$('#geo-save-bar').toggleClass('show', shouldShowSaveBar());
+					$status.removeClass('is-dirty is-error is-ok');
+					var label = state.saveError ? '重试保存' : '保存设置';
+
+					if (state.loading) {
+						$status.text('正在加载配置...');
+					} else if (!state.loaded) {
+						if (state.loadError) {
+							$status.text('配置加载失败，请点击上方“重新加载”').addClass('is-error');
+						} else {
+							$status.text('尚未加载配置');
+						}
+					} else if (!state.dataReady) {
+						if (state.dataError) {
+							$status.text(state.dataError + '，请点击上方“重新加载”').addClass('is-error');
+						} else {
+							$status.text('正在加载地区数据...');
+						}
+					} else if (state.preparingSave) {
+						$status.text('正在估算所选地区近 7 天的请求影响...');
+					} else if (state.saving) {
+						$status.text('正在保存地域封禁设置...');
+					} else if (state.inheriting) {
+						$status.text('正在切换为跟随全局...');
+					} else if (state.confirmOpen) {
+						$status.text('请在确认窗口中确认操作');
+					} else if (state.ipSwitchBusy) {
+						$status.text('正在更新 IP 黑白名单开关...');
+					} else if (isSiteLocked()) {
+						$status.text('全局 WAF 已关闭，当前站点配置不可修改');
+					} else if (state.saveError) {
+						$status.text(state.saveError).addClass('is-error');
+					} else if (isDirty()) {
+						$status.text('有未保存的修改，保存后生效').addClass('is-dirty');
+					} else {
+						$status.text('当前配置已保存').addClass('is-ok');
+					}
+
+					if (state.saving) {
+						$save.html('<span class="geo-btn-spinner"></span>保存中...');
+					} else if (state.preparingSave) {
+						$save.text('正在估算...');
+					} else {
+						$save.text(label);
+					}
+
+					// 影响预估仅在存在未保存修改且预估结果与当前草稿一致时展示
+					var $impact = $('#geo-save-impact');
+					var draftNow = isDirty() ? normalizeDraft(state.draft) : null;
+					var showImpact = !!(state.loaded && state.dataReady && draftNow && state.impact && state.impact.available &&
+						state.impact.key === impactKey(draftNow));
+					if (showImpact) {
+						var blocked = Number(state.impact.blocked_requests) || 0;
+						var totalRequests = Number(state.impact.total_requests) || 0;
+						var impactDays = Number(state.impact.days) || 7;
+						if (blocked === 0 && totalRequests === 0) {
+							$impact.text('近 ' + impactDays + ' 天所选地区暂无请求记录');
+						} else {
+							$impact.text('近 ' + impactDays + ' 天所选地区请求 ' + formatNumber(blocked) + ' 次' +
+								(totalRequests > 0 ? '，占总请求 ' + formatPercent(blocked * 100 / totalRequests) + '%' : ''));
+						}
+						$impact.toggleClass('risk', isHighRisk(draftNow, state.impact)).addClass('show');
+					} else {
+						$impact.removeClass('show risk').text('');
+					}
+				}
+
+				function updateBusyClass() {
+					var busy = state.loading || state.dataLoading || state.saving || state.preparingSave || state.inheriting || state.confirmOpen;
+					$('#geo-card').toggleClass('geo-busy', busy);
+				}
+
+				// ---------- 禁用状态与整体刷新 ----------
+				function prepareControls() {
+					var geoLocked = isGeoVisuallyLocked();
+					var ipLocked = isIpVisuallyLocked();
+
+					$('#globalWafTip').toggle(isSiteLocked());
+					$('#id-div-iplist').toggle(state.siteId === '0');
+					$('#id-whiteip-state, #id-blackip-state').prop('disabled', ipLocked);
+					$('#geo-enable-state').prop('checked', state.draft.state === 'on').prop('disabled', geoLocked);
+					$('#chooseAll, #chooseAllProvinces, :checkbox[name="geoip_disallow_country"], :checkbox[name="geoip_disallow_province"]').prop('disabled', geoLocked);
+
+					$(':checkbox[name="geoip_disallow_country"]').each(function() {
+						var code = $(this).attr('data-geo-code') || this.value;
+						$(this).prop('checked', !!state.draft.countries[code]);
+					});
+					$(':checkbox[name="geoip_disallow_province"]').each(function() {
+						var code = $(this).attr('data-geo-code') || this.value;
+						$(this).prop('checked', !!state.draft.provinces[code]);
+					});
+					prepareTriStateProps();
+
+					$('#geo-search-input, #geo-search-clear').prop('disabled', geoLocked);
+					$('#geo-scope-switch .geo-scope-btn').prop('disabled', geoLocked);
+					$('.geo-preset-btn').prop('disabled', geoLocked);
+					$('#geo-inherit-btn').prop('disabled', geoLocked || state.inherited || state.siteId === '0');
+					$('#geo-save-btn').prop('disabled', geoLocked || !isDirty());
+					$('#geo-reset-btn').prop('disabled', geoLocked || !isDirty());
+					$('#geo-retry-load-btn').prop('disabled', state.loading || state.dataLoading || isBusy());
+				}
+
+				// layui 渲染后的复选框不再保留原 input 的 title，手动补上以便悬停查看完整名称
+				function syncRenderedCheckboxTitles() {
+					$('#geo-country-panel, #geo-province-panel').find('input[type="checkbox"][data-geo-code]').each(function() {
+						$(this).next('.layui-form-checkbox').attr('title', $(this).attr('title') || this.value);
+					});
+				}
+
+				// 轻量同步：只更新属性与提示，依赖 layui 对 checked/indeterminate 的属性钩子刷新外观；
+				// renderForm 仅在结构或禁用态变化（加载、保存、预设、重置）时传 true，避免每次点击重建 278 个复选框 DOM
+				function syncGeoUi(renderForm) {
+					prepareControls();
+					if (renderForm) {
+						// filter-ip 的开关必须先由 prepareControls 写入 disabled/checked 再渲染，
+						// 否则渲染出的开关会带上过期的禁用样式类（悬停显示禁用但实际可点）
+						form.render(null, 'filter-form-geoip');
+						form.render('checkbox', 'filter-ip');
+						syncRenderedCheckboxTitles();
+					}
+					applyTriStateClass();
+					renderSelected();
+					updateTabBadges();
+					updateScopeCounts();
+					updateHeaderAndBanners();
+					updateSaveBar();
+					updateSearchView();
+					updateBusyClass();
+					updatePresetActive();
+					scheduleImpactFetch();
+				}
+
+				function refreshUi() {
+					// 渲染顺序统一走 syncGeoUi(true)：prepareControls 先写属性，再统一渲染两块表单
+					syncGeoUi(true);
+				}
+
+				// ---------- 搜索 ----------
+				function matchRecordScore(rec, qRaw, qCompact) {
+					var code = rec.code.toLowerCase();
+					var cnRaw = String(rec.name_cn || '').toLowerCase();
+					var cnDisplay = String(rec.display_cn || rec.name_cn || '').toLowerCase();
+					var en = String(rec.name_en || '').toLowerCase();
+					var enCompact = en.replace(/\s+/g, '');
+					var pinyin = String(rec.pinyin || '').toLowerCase();
+					var initials = String(rec.initials || '').toLowerCase();
+					var extra = rec.kind === 'province' ? String(rec.province_code || '').toLowerCase() : '';
+
+					if (code === qRaw || code === qCompact || cnRaw === qRaw || cnDisplay === qRaw || cnRaw === qCompact ||
+						en === qRaw || enCompact === qCompact || pinyin === qCompact || initials === qCompact || (extra && extra === qRaw)) {
+						return 100;
+					}
+					if (code.indexOf(qCompact) === 0 || cnRaw.indexOf(qRaw) === 0 || cnRaw.indexOf(qCompact) === 0 || cnDisplay.indexOf(qRaw) === 0 ||
+						enCompact.indexOf(qCompact) === 0 || pinyin.indexOf(qCompact) === 0 || initials.indexOf(qCompact) === 0) {
+						return 80;
+					}
+					if (code.indexOf(qCompact) >= 0 || cnRaw.indexOf(qRaw) >= 0 || cnRaw.indexOf(qCompact) >= 0 || cnDisplay.indexOf(qRaw) >= 0 ||
+						en.indexOf(qRaw) >= 0 || enCompact.indexOf(qCompact) >= 0 || pinyin.indexOf(qCompact) >= 0 || initials.indexOf(qCompact) >= 0) {
+						return 60;
+					}
+					return 0;
+				}
+
+				function renderSearchList(query) {
+					var qRaw = trimStr(query).toLowerCase();
+					var qCompact = qRaw.replace(/\s+/g, '');
+					var $summary = $('#geo-search-summary');
+					var $list = $('#geo-search-list');
+					var $empty = $('#geo-search-empty');
+
+					if (!qRaw) {
+						$list.empty().show();
+						$empty.hide().empty();
+						$summary.empty();
+						return;
+					}
+
+					var matches = [];
+					$.each(state.allRecords, function(_, rec) {
+						var score = matchRecordScore(rec, qRaw, qCompact);
+						if (score > 0) {
+							matches.push({ rec: rec, score: score });
+						}
+					});
+					matches.sort(function(a, b) {
+						if (b.score !== a.score) {
+							return b.score - a.score;
+						}
+						return a.rec.order - b.rec.order;
+					});
+
+					var countryCount = 0;
+					var provinceCount = 0;
+					var html = [];
+					$.each(matches, function(_, m) {
+						var rec = m.rec;
+						if (rec.kind === 'province') {
+							provinceCount++;
+						} else {
+							countryCount++;
+						}
+						var meta = rec.kind === 'country' ? (rec.group + ' 组 · 国家/地区') : '中国省级行政区';
+						html.push('<button type="button" class="geo-result-item" data-kind="' + rec.kind + '" data-code="' + escapeHtml(rec.code) + '" role="checkbox" aria-checked="false">' +
+							'<span class="geo-result-check"></span>' +
+							'<span class="geo-result-text">' +
+							'<span class="geo-result-name">' + escapeHtml(rec.display_cn || rec.name_cn) + '</span>' +
+							'<span class="geo-result-meta"><span class="geo-code-pill">' + escapeHtml(rec.code) + '</span><span>' + escapeHtml(meta) + '</span></span>' +
+							'</span></button>');
+					});
+
+					if (matches.length === 0) {
+						$summary.html('没有找到与 “' + escapeHtml(trimStr(query)) + '” 匹配的地区');
+						$list.empty().hide();
+						$empty.html('未找到匹配的国家/地区或中国省级行政区，请尝试中文名、拼音、首字母、英文名或代码。<br><button type="button" class="geo-link-btn" id="geo-search-empty-clear">清空搜索条件</button>').show();
+					} else {
+						$summary.html('找到 <strong>' + matches.length + '</strong> 个地区（国家/地区 ' + countryCount + ' 个，中国省级行政区 ' + provinceCount + ' 个）');
+						$list.html(html.join('')).show();
+						$empty.hide().empty();
+					}
+					syncSearchSelection();
+				}
+
+				function syncSearchSelection() {
+					var lock = isGeoVisuallyLocked();
+					$('#geo-search-list .geo-result-item').each(function() {
+						var $item = $(this);
+						var kind = $item.attr('data-kind');
+						var code = $item.attr('data-code');
+						var checked = isSelectedCode(kind, code);
+						$item.toggleClass('selected', checked).attr('aria-checked', checked ? 'true' : 'false').prop('disabled', lock);
+					});
+				}
+
+				function updateSearchView() {
+					var query = trimStr(state.search);
+					var searching = query !== '';
+					$('#geo-search-clear').toggle(searching).prop('disabled', isGeoVisuallyLocked());
+					$('#geo-search-panel').toggle(searching);
+					$('#geo-country-panel').toggle(!searching && state.scope === 'country');
+					$('#geo-province-panel').toggle(!searching && state.scope === 'province');
+					$('#geo-scope-switch .geo-scope-btn').each(function() {
+						$(this).toggleClass('active', $(this).attr('data-scope') === state.scope);
+					});
+
+					if (searching) {
+						if (state.lastSearchQuery !== state.search) {
+							state.lastSearchQuery = state.search;
+							renderSearchList(state.search);
+						}
+						syncSearchSelection();
+					} else {
+						state.lastSearchQuery = null;
+					}
+				}
+
+				function setSearchValue(value) {
+					state.search = value === null || value === undefined ? '' : String(value);
+					$('#geo-search-input').val(state.search);
+					updateSearchView();
+				}
+
+				// ---------- IP 黑白名单（全局名单 + 开关） ----------
+				var ipDialogIndex = null;
+
+				function renderIpListTable() {
+					if (state.ipTableRendered) {
+						return;
+					}
+					state.ipTableRendered = true;
+					table.render({
+						elem: '#id-table-iplist',
+						url: '/ip/filter/rule/list',
+						cols: [[
+							{title: '类型', templet: function(d) {
+								return d.id == 1 ? '白名单' : '黑名单';
+							}, width: 100},
+							{field: 'content', title: '内容'},
+							{fixed: 'right', title: '操作', width: 110, minWidth: 110, align: 'center', toolbar: '#iplist_bar'}
+						]],
+						skin: 'line',
+						page: false,
+						text: {none: '暂无数据'}
+					});
+				}
+
+				function revertSwitch(elem, checked) {
+					// 调用方随后会执行 refreshUi()，由它统一完成 filter-ip 的重新渲染
+					$(elem).prop('checked', !checked);
+				}
+
+				function openIpListDialog(id) {
+					var isWhite = id == 1;
+					$('#id-form-iplist input[name="id"]').val(id);
+					$('#id-form-iplist textarea[name="content"]').val('');
+					$('#id-form-iplist > div:first').text(isWhite ? '白名单列表' : '黑名单列表');
+					ipDialogIndex = layer.open({
+						type: 1,
+						title: isWhite ? '编辑IP白名单' : '编辑IP黑名单',
+						area: ['430px', '420px'],
+						shade: 0.6,
+						shadeClose: true,
+						resize: false,
+						content: $('#id-form-iplist'),
+						end: function() {
+							$('#id-form-iplist')[0].reset();
+						}
+					});
+					$.get('/ip/filter/rule/get', {id: id}, function(res) {
+						if (res && res.data) {
+							$('#id-form-iplist textarea[name="content"]').val(res.data.content || '');
+						}
+					}, 'json').fail(function() {
+						popup.failure('名单读取失败，请重试');
+					});
+				}
+
+				// ---------- 配置与地区数据加载 ----------
+				function clearSearchState() {
+					state.search = '';
+					state.lastSearchQuery = null;
+					state.chipsExpanded = false;
+					$('#geo-search-input').val('');
+				}
+
+				function resetLoadedState() {
+					state.loaded = false;
+					state.loadError = '';
+					state.saveError = '';
+					state.impact = null;
+					state.inherited = false;
+					state.globalWafOff = false;
+					state.geoipDb = null;
+					state.baseline = {state: 'off', countries: [], provinces: []};
+					state.draft = {state: 'off', countries: {}, provinces: {}};
+					$('#id-whiteip-state, #id-blackip-state').prop('checked', false);
+				}
+
+				function applyLoadedConfig(data, res) {
+					var geo = (data.geoip && typeof data.geoip === 'object') ? data.geoip : {};
+					var whiteOn = !!(data.whiteIP && data.whiteIP.state === 'on');
+					var blackOn = !!(data.blackIP && data.blackIP.state === 'on');
+					// 地域封禁开关独立，与 IP 黑名单开关互不影响
+					var geoState = geo.state === 'on' ? 'on' : 'off';
+					var rawCountries = Array.isArray(geo.disallowCountrys) ? geo.disallowCountrys : data.disallowCountrys;
+					var countries = uniqueSortedCodes(rawCountries, COUNTRY_CODE_RE);
+					var provinces = uniqueSortedCodes(geo.disallowProvinces, PROVINCE_CODE_RE);
+
+					state.baseline = {state: geoState, countries: countries, provinces: provinces};
+					state.draft = {
+						state: geoState,
+						countries: listToMap(countries),
+						provinces: listToMap(provinces)
+					};
+					state.inherited = geo.inherited === true || geo.inherited === 1 || geo.inherited === 'true';
+					state.globalWafOff = !!res.globalWafOff;
+					state.geoipDb = (res.geoipDb && typeof res.geoipDb === 'object') ? res.geoipDb : null;
+					state.loaded = true;
+					state.loadError = '';
+					state.saveError = '';
+					state.lastSearchQuery = null;
+					$('#id-whiteip-state').prop('checked', whiteOn);
+					$('#id-blackip-state').prop('checked', blackOn);
+				}
+
+				function loadConfig() {
+					var seq = ++state.loadSeq;
+					resetLoadedState();
+					clearSearchState();
+					state.loading = true;
+					state.loadError = '';
+					refreshUi();
+
+					$.ajax({
+						url: '/ip/filter/config/get',
+						data: {siteId: state.siteId},
+						dataType: 'json',
+						timeout: 15000
+					}).done(function(res) {
+						// 忽略过期响应：快速切换站点时只应用最后一次请求的结果
+						if (seq !== state.loadSeq) {
+							return;
+						}
+						state.loading = false;
+						if (!res || Number(res.code) !== 200) {
+							state.loadError = (res && res.msg) ? String(res.msg) : '配置加载失败';
+							refreshUi();
+							return;
+						}
+						var data = null;
+						try {
+							data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+						} catch (e) {
+							data = null;
+						}
+						if (!data || typeof data !== 'object') {
+							state.loadError = '配置数据格式错误';
+							refreshUi();
+							return;
+						}
+						applyLoadedConfig(data, res);
+						renderIpListTable();
+						refreshUi();
+					}).fail(function(xhr, textStatus) {
+						if (seq !== state.loadSeq) {
+							return;
+						}
+						state.loading = false;
+						state.loadError = textStatus === 'timeout' ? '请求超时，请重试' : '网络异常，配置加载失败';
+						refreshUi();
+					});
+				}
+
+				function loadGeoData() {
+					if (state.dataLoading) {
+						return;
+					}
+					state.dataLoading = true;
+					state.dataError = '';
+					refreshUi();
+
+					$.when(
+						$.ajax({url: '/admin/data/countries.json', dataType: 'json', cache: true}),
+						$.ajax({url: '/admin/data/china_provinces.json', dataType: 'json', cache: true})
+					).done(function(countriesRes, provincesRes) {
+						state.dataLoading = false;
+						var groups = countriesRes && countriesRes[0];
+						var provinces = provincesRes && provincesRes[0];
+						if (!groups || typeof groups !== 'object' || !Array.isArray(provinces)) {
+							state.dataError = '地区数据格式错误';
+							refreshUi();
+							return;
+						}
+						buildGeoData(groups, provinces);
+						buildGeoDom();
+						state.dataReady = true;
+						state.dataError = '';
+						refreshUi();
+					}).fail(function() {
+						state.dataLoading = false;
+						state.dataError = '地区数据加载失败，请检查网络后重试';
+						refreshUi();
+					});
+				}
+
+				function retryLoad() {
+					if (state.loading || state.dataLoading || isBusy()) {
+						return;
+					}
+					if (!state.dataReady) {
+						loadGeoData();
+					}
+					if (!state.loaded) {
+						loadConfig();
+					}
+				}
+
+				function revertSiteSelect() {
+					$('#site').val(state.siteId);
+					form.render('select', 'filter-form-sites');
+					bindSiteSearch($('#site'));
+				}
+
+				function switchSite(newSiteId) {
+					state.siteId = String(newSiteId);
+					loadConfig();
+				}
+
+				// ---------- 保存 / 恢复继承 ----------
+				function fetchImpact(current, siteId, done) {
+					$.ajax({
+						url: '/ip/filter/rule/geo/impact',
+						data: {
+							siteId: siteId,
+							countries: JSON.stringify(current.countries),
+							provinces: JSON.stringify(current.provinces)
+						},
+						dataType: 'json',
+						timeout: GEO_IMPACT_TIMEOUT
+					}).done(function(res) {
+						if (res && Number(res.code) === 200 && res.data) {
+							done(res.data);
+						} else {
+							done({available: false, reason: '流量统计查询失败'});
+						}
+					}).fail(function(xhr, textStatus) {
+						done({available: false, reason: textStatus === 'timeout' ? '流量统计查询超时' : '流量统计查询失败'});
+					});
+				}
+
+				function formatNumber(n) {
+					return (Number(n) || 0).toLocaleString();
+				}
+
+				function formatPercent(value) {
+					if (!isFinite(value) || value <= 0) {
+						return '0';
+					}
+					return value >= 10 ? String(Math.round(value)) : String(Math.round(value * 10) / 10);
+				}
+
+				function isAllCountriesSelected(countrySet) {
+					return state.allCountryCodes.length > 0 && state.allCountryCodes.every(function(code) {
+						return !!countrySet[code];
+					});
+				}
+
+				function buildSaveConfirmHtml(current, impact) {
+					var countryTotal = current.countries.length;
+					var provinceTotal = current.provinces.length;
+					var total = countryTotal + provinceTotal;
+					var on = current.state === 'on';
+					var countrySet = listToMap(current.countries);
+					var provinceSet = listToMap(current.provinces);
+					var scopeText = state.siteId === '0' ? '全局设置' : ('站点 #' + state.siteId);
+					var allCountries = isAllCountriesSelected(countrySet);
+					var items = [];
+
+					var summary = '生效范围：<b>' + escapeHtml(scopeText) + '</b><br>地域封禁开关：<b>' + (on ? '启用' : '停用') +
+						'</b>，已选 <b>' + countryTotal + '</b> 个国家/地区、<b>' + provinceTotal + '</b> 个中国省级行政区。';
+
+					if (state.siteId !== '0' && state.inherited) {
+						items.push('<div class="geo-confirm-item info"><i class="layui-icon layui-icon-tips"></i><span>当前站点正在跟随全局设置；保存后将创建站点独立配置，不再跟随全局变化。</span></div>');
+					}
+					if (!on) {
+						items.push('<div class="geo-confirm-item warning"><i class="layui-icon layui-icon-tips"></i><span>地域封禁开关处于关闭状态，保存后仅更新名单，不会拦截任何请求。</span></div>');
+					}
+					if (total === 0) {
+						items.push('<div class="geo-confirm-item info"><i class="layui-icon layui-icon-tips"></i><span>尚未选择任何地区，保存后不会拦截任何请求。</span></div>');
+					}
+					if (allCountries) {
+						items.push('<div class="geo-confirm-item danger"><i class="layui-icon layui-icon-close-fill"></i><span>已选择全部国家/地区，除白名单外的所有来源请求都将被拦截。</span></div>');
+					} else if (countrySet['CN']) {
+						items.push('<div class="geo-confirm-item danger"><i class="layui-icon layui-icon-close-fill"></i><span>已选择「中国」，中国大陆来源请求将被封禁（港澳台不在「中国」范围内，需单独选择）。</span></div>');
+					}
+					if (provinceSet['CN-HK'] || provinceSet['CN-MO'] || provinceSet['CN-TW']) {
+						items.push('<div class="geo-confirm-item info"><i class="layui-icon layui-icon-tips"></i><span>已选择港澳台地区，对应来源请求将被封禁，不影响中国大陆其他省份。</span></div>');
+					}
+
+					if (impact && impact.available) {
+						var blocked = Number(impact.blocked_requests) || 0;
+						var totalRequests = Number(impact.total_requests) || 0;
+						var days = Number(impact.days) || 7;
+						var impactText;
+						if (blocked === 0 && totalRequests === 0) {
+							impactText = '近 ' + days + ' 天流量统计中暂无所选地区的请求记录。';
+						} else {
+							impactText = '根据近 ' + days + ' 天流量统计，' + (on ? '启用地域封禁后预计会拦截' : '若启用地域封禁，预计会拦截') +
+								'所选地区产生的 <strong>' + formatNumber(blocked) + '</strong> 次请求';
+							if (totalRequests > 0) {
+								impactText += '，约占同期总请求（' + formatNumber(totalRequests) + ' 次）的 ' + formatPercent(blocked * 100 / totalRequests) + '%';
+							}
+							impactText += '。';
+						}
+						items.push('<div class="geo-confirm-impact">' + impactText + '</div>');
+					} else {
+						items.push('<div class="geo-confirm-impact">近 7 天流量影响估算不可用' +
+							(impact && impact.reason ? '（' + escapeHtml(impact.reason) + '）' : '') + '，请自行确认影响范围后再保存。</div>');
+					}
+
+					items.push('<div class="geo-confirm-note">白名单 IP 始终优先放行；全局 WAF 关闭时地域封禁不生效。保存后配置立即生效并自动重载 Nginx。</div>');
+
+					return '<div class="geo-confirm">' +
+						'<div class="geo-confirm-summary">' + summary + '</div>' +
+						items.join('') +
+						'</div>';
+				}
+
+				function openSaveConfirm(current, impact) {
+					var siteId = state.siteId;
+					var released = false;
+					// 确认弹窗打开期间继续锁定页面，避免弹窗快照与实际保存内容不一致
+					var releaseConfirm = function() {
+						if (released) {
+							return;
+						}
+						released = true;
+						state.confirmOpen = false;
+						refreshUi();
+					};
+					state.confirmOpen = true;
+					refreshUi();
+					layer.open({
+						type: 1,
+						title: '保存地域封禁设置',
+						skin: 'geo-confirm-layer',
+						area: ['520px', 'auto'],
+						shade: 0.5,
+						shadeClose: false,
+						resize: false,
+						content: buildSaveConfirmHtml(current, impact),
+						btn: ['确认保存', '取消'],
+						yes: function(index) {
+							layer.close(index);
+							releaseConfirm();
+							if (state.siteId === siteId && isDirty() && !state.saving) {
+								doSave(current);
+							}
+						},
+						btn2: function(index) {
+							layer.close(index);
+							releaseConfirm();
+						},
+						end: function() {
+							releaseConfirm();
+						}
+					});
+				}
+
+				function impactKey(current) {
+					return current.countries.join(',') + '|' + current.provinces.join(',');
+				}
+
+				function cacheImpact(current, impact) {
+					state.impact = {
+						key: impactKey(current),
+						available: !!(impact && impact.available),
+						blocked_requests: Number(impact && impact.blocked_requests) || 0,
+						total_requests: Number(impact && impact.total_requests) || 0,
+						days: Number(impact && impact.days) || 7,
+						reason: (impact && impact.reason) ? String(impact.reason) : ''
+					};
+				}
+
+				var impactTimer = null;
+
+				// 草稿变化后延时刷新影响预估：供保存栏展示与保存时的风险判断使用
+				function scheduleImpactFetch() {
+					if (impactTimer) {
+						clearTimeout(impactTimer);
+						impactTimer = null;
+					}
+					if (!state.loaded || !state.dataReady || !isDirty() || isBusy()) {
+						return;
+					}
+					impactTimer = setTimeout(function() {
+						impactTimer = null;
+						if (!state.loaded || !state.dataReady || !isDirty() || isBusy()) {
+							return;
+						}
+						var current = normalizeDraft(state.draft);
+						var key = impactKey(current);
+						if (state.impact && state.impact.key === key) {
+							return;
+						}
+						var siteId = state.siteId;
+						fetchImpact(current, siteId, function(impact) {
+							// 请求期间草稿可能已变化，丢弃过期预估，避免多余的缓存与刷新
+							if (siteId !== state.siteId || impactKey(normalizeDraft(state.draft)) !== key) {
+								return;
+							}
+							cacheImpact(current, impact);
+							refreshUi();
+						});
+					}, 800);
+				}
+
+				// 高风险改动才弹确认：全选所有国家/地区、封禁中国大陆、启用状态下预计拦截占比超阈值
+				function isHighRisk(current, impact) {
+					var countrySet = listToMap(current.countries);
+					if (isAllCountriesSelected(countrySet) || countrySet['CN']) {
+						return true;
+					}
+					if (current.state === 'on' && impact && impact.available) {
+						var blocked = Number(impact.blocked_requests) || 0;
+						var totalRequests = Number(impact.total_requests) || 0;
+						if (totalRequests > 0 && blocked * 100 / totalRequests >= GEO_RISK_RATIO) {
+							return true;
+						}
+					}
+					return false;
+				}
+
+				function decideSave(current, impact) {
+					if (isHighRisk(current, impact)) {
+						openSaveConfirm(current, impact);
+					} else {
+						doSave(current);
+					}
+				}
+
+				function requestSave() {
+					if (isInteractionLocked() || !isDirty()) {
+						return;
+					}
+					var current = normalizeDraft(state.draft);
+					var siteId = state.siteId;
+					if (state.impact && state.impact.key === impactKey(current)) {
+						decideSave(current, state.impact);
+						return;
+					}
+					// 无缓存预估时先取一次，再判断是否需要弹确认
+					state.preparingSave = true;
+					state.saveError = '';
+					refreshUi();
+					fetchImpact(current, siteId, function(impact) {
+						state.preparingSave = false;
+						cacheImpact(current, impact);
+						refreshUi();
+						if (siteId === state.siteId && isDirty()) {
+							decideSave(current, impact);
+						}
+					});
+				}
+
+				function doSave(current) {
+					if (state.saving) {
+						return;
+					}
+					state.saving = true;
+					state.saveError = '';
+					refreshUi();
+
+					var finishError = function(message) {
+						state.saving = false;
+						state.saveError = '保存失败：' + message;
+						refreshUi();
+						popup.failure(state.saveError);
+					};
+
+					$.ajax({
+						url: '/ip/filter/rule/geo/update',
+						type: 'POST',
+						data: {
+							siteId: state.siteId,
+							state: current.state,
+							countries: JSON.stringify(current.countries),
+							provinces: JSON.stringify(current.provinces)
+						},
+						dataType: 'json',
+						timeout: GEO_SAVE_TIMEOUT
+					}).done(function(res) {
+						if (res && Number(res.code) === 200) {
+							state.saving = false;
+							state.saveError = '';
+							state.baseline = {
+								state: current.state,
+								countries: current.countries.slice(),
+								provinces: current.provinces.slice()
+							};
+							state.draft = {
+								state: current.state,
+								countries: listToMap(current.countries),
+								provinces: listToMap(current.provinces)
+							};
+							if (state.siteId !== '0') {
+								state.inherited = false;
+							}
+							state.impact = null;
+							refreshUi();
+							popup.success('地域封禁设置已保存');
+						} else {
+							finishError((res && res.msg) ? String(res.msg) : '未知错误');
+						}
+					}).fail(function(xhr, textStatus) {
+						finishError(textStatus === 'timeout' ? '请求超时，请检查网络后重试' : '请求失败，请检查网络后重试');
+					});
+				}
+
+				function resetDraft() {
+					if (isInteractionLocked()) {
+						return;
+					}
+					state.draft = {
+						state: state.baseline.state,
+						countries: listToMap(state.baseline.countries),
+						provinces: listToMap(state.baseline.provinces)
+					};
+					state.saveError = '';
+					state.chipsExpanded = false;
+					refreshUi();
+				}
+
+				function requestInherit() {
+					if (state.inherited || state.siteId === '0' || isInteractionLocked()) {
+						return;
+					}
+					var siteId = state.siteId;
+					var message = '切换为跟随全局后，站点当前的地域封禁独立配置将被删除，此后直接使用全局设置。' +
+						(isDirty() ? '当前未保存的修改也会被丢弃。' : '') + '是否确认切换？';
+					var released = false;
+					// 确认弹窗打开期间继续锁定页面，防止站点或配置在确认前被切换
+					var releaseConfirm = function() {
+						if (released) {
+							return;
+						}
+						released = true;
+						state.confirmOpen = false;
+						refreshUi();
+					};
+					state.confirmOpen = true;
+					refreshUi();
+					layer.confirm(message, {
+						icon: 3,
+						title: '切换为跟随全局',
+						btn: ['确认切换', '取消'],
+						end: function() {
+							releaseConfirm();
+						}
+					}, function(index) {
+						layer.close(index);
+						releaseConfirm();
+						if (state.siteId !== siteId || isInteractionLocked()) {
+							return;
+						}
+						state.inheriting = true;
+						state.saveError = '';
+						refreshUi();
+
+						var failInherit = function(messageText) {
+							state.inheriting = false;
+							refreshUi();
+							popup.failure('恢复失败：' + messageText);
+						};
+
+						$.ajax({
+							url: '/ip/filter/rule/geo/inherit',
+							type: 'POST',
+							data: {siteId: siteId},
+							dataType: 'json',
+							timeout: GEO_SAVE_TIMEOUT
+						}).done(function(res) {
+							if (res && Number(res.code) === 200) {
+								state.inheriting = false;
+								popup.success('已切换为跟随全局');
+								loadConfig();
+							} else {
+								failInherit((res && res.msg) ? String(res.msg) : '未知错误');
+							}
+						}).fail(function(xhr, textStatus) {
+							failInherit(textStatus === 'timeout' ? '请求超时，请检查网络后重试' : '请求失败，请检查网络后重试');
+						});
+					}, function(index) {
+						layer.close(index);
+						releaseConfirm();
+					});
+				}
+
+				// ---------- 预设 ----------
+				// 境外 = 除中国大陆与港澳台外的所有国家/地区；预设与选中态共用同一口径
+				function selectOverseasCountries() {
+					var countries = {};
+					$.each(state.allCountryCodes, function(_, code) {
+						if (code !== 'CN' && !HMT_COUNTRY_CODES[code]) {
+							countries[code] = true;
+						}
+					});
+					return countries;
+				}
+
+				function buildOverseasCountries() {
+					return Object.keys(selectOverseasCountries()).sort();
+				}
+
+				function isSameSelection(list, map) {
+					return list.length === Object.keys(map).length && list.every(function(code) {
+						return !!map[code];
+					});
+				}
+
+				// 选中态按当前草稿实时计算：应用预设后改动选区会自动取消高亮，不持久标记
+				function getPresetMatch() {
+					if (!state.loaded || !state.dataReady) {
+						return '';
+					}
+					var cur = normalizeDraft(state.draft);
+					if (cur.state !== 'on') {
+						return '';
+					}
+					var countries = listToMap(cur.countries);
+					if (!isSameSelection(buildOverseasCountries(), countries)) {
+						return '';
+					}
+					if (cur.provinces.length === 0) {
+						return 'block-overseas';
+					}
+					if (isSameSelection(Object.keys(HMT_PROVINCE_CODES).sort(), listToMap(cur.provinces))) {
+						return 'allow-mainland';
+					}
+					return '';
+				}
+
+				function updatePresetActive() {
+					var match = getPresetMatch();
+					$('.geo-preset-btn').each(function() {
+						$(this).toggleClass('active', $(this).attr('data-preset') === match);
+					});
+				}
+
+				function applyPreset(kind) {
+					if (isInteractionLocked()) {
+						return;
+					}
+					var countries = {};
+					var provinces = {};
+					if (kind === 'clear') {
+						// 只清空名单，保留当前开关状态
+					} else if (kind === 'block-overseas') {
+						// 封禁境外：保留中国大陆与港澳台，封禁其余所有国家/地区
+						countries = selectOverseasCountries();
+						state.draft.state = 'on';
+					} else if (kind === 'allow-mainland') {
+						// 仅允许中国大陆：封禁其余国家/地区；港澳台由省级条目封禁，避免国家和省份重复展示
+						countries = selectOverseasCountries();
+						$.each(HMT_PROVINCE_CODES, function(code) {
+							provinces[code] = true;
+						});
+						state.draft.state = 'on';
+					} else {
+						return;
+					}
+					state.draft.countries = countries;
+					state.draft.provinces = provinces;
+					state.chipsExpanded = false;
+					state.saveError = '';
+					refreshUi();
+				}
+
+				// ---------- 事件绑定 ----------
+				function debounce(fn, delay) {
+					var timer = null;
+					return function() {
+						var self = this;
+						var args = arguments;
+						clearTimeout(timer);
+						timer = setTimeout(function() {
+							fn.apply(self, args);
+						}, delay);
+					};
+				}
+
+				function bindEvents() {
+					form.on('select(filter-site)', function(data) {
+						var newSiteId = String(data.value || '0');
+						if (newSiteId === state.siteId) {
+							return;
+						}
+						if (isBusy()) {
+							revertSiteSelect();
+							return;
+						}
+						if (isDirty()) {
+							layer.confirm('当前站点有未保存的地域封禁修改，切换站点将放弃这些修改。', {
+								icon: 3,
+								title: '未保存的修改',
+								btn: ['放弃修改并切换', '留在此页']
+							}, function(index) {
+								layer.close(index);
+								if (isBusy()) {
+									revertSiteSelect();
+									return;
+								}
+								switchSite(newSiteId);
+							}, function(index) {
+								layer.close(index);
+								revertSiteSelect();
+							});
+							return;
+						}
+						switchSite(newSiteId);
+					});
+
+					form.on('switch(filter-ip-module-state)', function(data) {
+						var elem = data.elem;
+						var moduleId = $(elem).attr('module-id') || elem.name;
+						var checked = !!elem.checked;
+						if (isIpLocked()) {
+							revertSwitch(elem, checked);
+							refreshUi();
+							return;
+						}
+						var params = {
+							siteId: state.siteId,
+							state: checked ? 'on' : 'off'
+						};
+						params[moduleId] = moduleId;
+						state.ipSwitchBusy = true;
+						refreshUi();
+
+						var onFail = function(message) {
+							state.ipSwitchBusy = false;
+							revertSwitch(elem, checked);
+							refreshUi();
+							popup.failure(message);
+						};
+
+						$.ajax({
+							url: '/ip/filter/config/state/update',
+							type: 'POST',
+							data: params,
+							dataType: 'json',
+							timeout: GEO_SAVE_TIMEOUT
+						}).done(function(res) {
+							if (res && Number(res.code) === 200) {
+								state.ipSwitchBusy = false;
+								refreshUi();
+								popup.success((moduleId === 'whiteIP' ? 'IP白名单' : 'IP黑名单') + '已' + (checked ? '开启' : '关闭'));
+							} else {
+								onFail((res && res.msg) ? String(res.msg) : '操作失败');
+							}
+						}).fail(function(xhr, textStatus) {
+							onFail(textStatus === 'timeout' ? '请求超时，请重试' : '网络异常，操作失败');
+						});
+					});
+
+					form.on('submit(filter-iplist-save)', function(data) {
+						if (state.ipListSaving) {
+							return false;
+						}
+						var id = $('#id-form-iplist input[name="id"]').val();
+						var $btn = $(data.elem);
+						var originHtml = $btn.html();
+						state.ipListSaving = true;
+						$btn.prop('disabled', true).text('保存中...');
+
+						$.ajax({
+							url: '/ip/filter/rule/update',
+							type: 'POST',
+							data: {id: id, content: data.field.content || ''},
+							dataType: 'json',
+							timeout: GEO_SAVE_TIMEOUT
+						}).done(function(res) {
+							if (res && Number(res.code) === 200) {
+								layer.close(ipDialogIndex);
+								popup.success('名单已保存');
+								table.reloadData('id-table-iplist');
+							} else {
+								popup.failure((res && res.msg) ? String(res.msg) : '保存失败');
+							}
+						}).fail(function(xhr, textStatus) {
+							popup.failure(textStatus === 'timeout' ? '请求超时，请重试' : '网络异常，保存失败');
+						}).always(function() {
+							state.ipListSaving = false;
+							$btn.prop('disabled', false).html(originHtml);
+						});
+						return false;
+					});
+
+					table.on('tool(filter-table-iplist)', function(obj) {
+						if (obj.event === 'edit') {
+							openIpListDialog(obj.data.id);
+						}
+					});
+
+					form.on('switch(geo-enable-state)', function(data) {
+						if (isInteractionLocked()) {
+							syncGeoUi(true);
+							return;
+						}
+						state.draft.state = data.elem.checked ? 'on' : 'off';
+						state.saveError = '';
+						syncGeoUi(false);
+					});
+
+					form.on('checkbox(geoipCountry)', function(data) {
+						if (isInteractionLocked()) {
+							syncGeoUi(true);
+							return;
+						}
+						setSelected('country', $(data.elem).attr('data-geo-code') || data.elem.value, data.elem.checked);
+						state.saveError = '';
+						syncGeoUi(false);
+					});
+
+					form.on('checkbox(geoipProvince)', function(data) {
+						if (isInteractionLocked()) {
+							syncGeoUi(true);
+							return;
+						}
+						setSelected('province', $(data.elem).attr('data-geo-code') || data.elem.value, data.elem.checked);
+						state.saveError = '';
+						syncGeoUi(false);
+					});
+
+					form.on('checkbox(chooseAll)', function(data) {
+						if (isInteractionLocked()) {
+							syncGeoUi(true);
+							return;
+						}
+						var select = !!data.elem.checked;
+						$.each(state.countryGroups[state.tab] || [], function(_, code) {
+							setSelected('country', code, select);
+						});
+						state.saveError = '';
+						syncGeoUi(false);
+					});
+
+					form.on('checkbox(chooseAllProvinces)', function(data) {
+						if (isInteractionLocked()) {
+							syncGeoUi(true);
+							return;
+						}
+						var select = !!data.elem.checked;
+						$.each(state.allProvinceCodes, function(_, code) {
+							setSelected('province', code, select);
+						});
+						state.saveError = '';
+						syncGeoUi(false);
+					});
+
+					element.on('tab(filter-tab-geoip)', function(data) {
+						// data.elem 是整个 tab 容器，当前标签 id 在 data.id（或事件源的 lay-id）上
+						var id = (data && data.id) || $(this).attr('lay-id');
+						if (!id || id === state.tab) {
+							return;
+						}
+						state.tab = id;
+						prepareTriStateProps();
+						applyTriStateClass();
+					});
+
+					$('#geo-scope-switch').on('click', '.geo-scope-btn', function() {
+						if (isInteractionLocked()) {
+							return;
+						}
+						var scope = $(this).attr('data-scope');
+						if (scope !== 'country' && scope !== 'province') {
+							return;
+						}
+						if (scope === state.scope && !trimStr(state.search)) {
+							return;
+						}
+						state.scope = scope;
+						// 搜索中切换范围时退出搜索，直接显示对应面板
+						if (trimStr(state.search)) {
+							setSearchValue('');
+						} else {
+							updateSearchView();
+						}
+					});
+
+					$('#geo-search-input').on('input propertychange', debounce(function() {
+						if (isInteractionLocked()) {
+							this.value = state.search;
+							return;
+						}
+						setSearchValue(this.value);
+					}, 200));
+
+					$('#geo-search-input').on('keydown', function(e) {
+						if (e.keyCode === 27) {
+							e.preventDefault();
+							if (!isInteractionLocked()) {
+								setSearchValue('');
+							}
+						}
+					});
+
+					$('#geo-search-clear').on('click', function() {
+						if ($(this).prop('disabled') || isInteractionLocked()) {
+							return;
+						}
+						setSearchValue('');
+					});
+
+					$('#geo-search-list').on('click', '.geo-result-item', function() {
+						var $item = $(this);
+						if ($item.prop('disabled') || isInteractionLocked()) {
+							return;
+						}
+						var kind = $item.attr('data-kind');
+						var code = $item.attr('data-code');
+						if ((kind !== 'country' && kind !== 'province') || !code) {
+							return;
+						}
+						setSelected(kind, code, !isSelectedCode(kind, code));
+						state.saveError = '';
+						syncGeoUi(false);
+					});
+
+					$('#geo-search-empty').on('click', '#geo-search-empty-clear', function() {
+						if (isInteractionLocked()) {
+							return;
+						}
+						setSearchValue('');
+					});
+
+					$('#geo-selected-chips').on('click', '.geo-chip-remove', function() {
+						if ($(this).prop('disabled') || isInteractionLocked()) {
+							return;
+						}
+						var kind = $(this).attr('data-kind');
+						var code = $(this).attr('data-code');
+						if ((kind !== 'country' && kind !== 'province') || !code) {
+							return;
+						}
+						setSelected(kind, code, false);
+						state.saveError = '';
+						syncGeoUi(false);
+					}).on('click', '#geo-chips-toggle', function() {
+						if ($(this).prop('disabled') || isInteractionLocked()) {
+							return;
+						}
+						state.chipsExpanded = !state.chipsExpanded;
+						renderSelected();
+					});
+
+					$('#geo-preset-group').on('click', '.geo-preset-btn', function() {
+						if ($(this).prop('disabled')) {
+							return;
+						}
+						applyPreset($(this).attr('data-preset'));
+					});
+
+					$('#geo-save-btn').on('click', requestSave);
+					$('#geo-reset-btn').on('click', function() {
+						if ($(this).prop('disabled')) {
+							return;
+						}
+						resetDraft();
+					});
+					$('#geo-inherit-btn').on('click', requestInherit);
+					$('#geo-retry-load-btn').on('click', retryLoad);
+
+					$('#id-form-iplist').on('click', '[lay-on="cancel"]', function() {
+						if (ipDialogIndex !== null) {
+							layer.close(ipDialogIndex);
+						}
+					});
+
+					$(window).on('beforeunload', function(e) {
+						if (!isDirty() || state.saving || state.inheriting) {
+							return undefined;
+						}
+						e.preventDefault();
+						e.returnValue = '当前有未保存的地域封禁修改';
+						return e.returnValue;
+					});
+				}
+
+				// 主题色跟随：读取 Pear 主题写入 localStorage 的主色/浅色，覆盖本页 CSS 变量；
+				// 同源其他页面（如主题设置）修改时会触发 storage 事件，实时更新
+				function applyThemeAccent() {
+					var color = null;
+					var second = null;
+					try {
+						color = localStorage.getItem('theme-color-color');
+						second = localStorage.getItem('theme-color-second');
+					} catch (e) {
+						return;
+					}
+					var style = document.documentElement.style;
+					if (color) {
+						style.setProperty('--geo-accent', color);
+					}
+					if (second) {
+						style.setProperty('--geo-accent-soft', second);
+						style.setProperty('--geo-accent-bg', second);
+					}
 				}
 
 				$(function() {
-					initCountries();
-
+					applyThemeAccent();
+					$(window).on('storage', function(e) {
+						var oe = e.originalEvent;
+						if (oe && (oe.key === 'theme-color-color' || oe.key === 'theme-color-second')) {
+							applyThemeAccent();
+						}
+					});
+					bindEvents();
 					loadSiteOptions($('#site'), function() {
 						form.render(null, 'filter-form-sites');
 						bindSiteSearch($('#site'));
-						getSiteConfig();
 					});
+					loadGeoData();
+					loadConfig();
 
-					// 阻止回车触发表单提交
-					$('input').on('keydown', function (e) {
-						if (e.keyCode === 13) {
+					// 阻止回车触发表单提交（textarea 内换行不受影响）；使用委托以覆盖 layui 动态生成的搜索框
+					$(document).on('keydown', 'input, textarea', function(e) {
+						if (e.keyCode === 13 && this.tagName !== 'TEXTAREA') {
 							e.preventDefault();
 							return false;
 						}
 					});
-				});
-
-				table.render({
-					elem: '#id-table-iplist',
-					url: '/ip/filter/rule/list',
-					cols: [[ //标题栏
-						{title: '类型', templet: function(d) {
-							return d.id == 1 ? '白名单' : '黑名单';
-						}, width: 100},
-						{field: 'content', title: '内容'},
-						{fixed: 'right', title:'操作', width: 110, minWidth: 110, toolbar: '#iplist_bar'}
-					]],
-					skin: 'line'
-				});
-
-				// 触发单元格工具事件
-				table.on('tool(filter-table-iplist)', function(obj) {
-					var data = obj.data; // 获得当前行数据
-
-					if(obj.event === 'edit') {
-						$.get('/ip/filter/rule/get', {id: data.id}, function(res) {
-							if (res && res.code == 200) {
-								layer.open({
-									type: 1,
-									title: '编辑IP' + (data.id == 1 ? '白名单' : '黑名单'),
-									shade: 0.6,
-									shadeClose: true,
-									area: ['430px', '420px'],
-									content: $('#id-form-iplist'),
-									end: function() {
-										$("#id-form-iplist").trigger("reset");
-										$("#id-form-iplist").find("input[type='hidden']").val("");
-										setIplistSaving(false);
-									}
-								});
-
-								form.val('filter-form-iplist', res.data);
-							} else {
-								popup.failure(res.msg);
-								return false;
-							}
-						}, "json");
-					}
-				});
-
-				util.on('lay-on', {
-					cancel: function() {
-						layer.closeLast('page');
-					}
-				});
-
-				// 提交期间禁用保存按钮并转圈，避免重复提交
-				function setIplistSaving(saving) {
-					var $btn = $('#id-form-iplist button[lay-submit]');
-					if (saving) {
-						$btn.data('originHtml', $btn.html()).prop('disabled', true).css('opacity', 0.6)
-							.html('<i class="layui-icon layui-icon-loading layui-anim layui-anim-rotate layui-anim-loop"></i> 保存中');
-						return;
-					}
-
-					$btn.prop('disabled', false).css('opacity', 1).html($btn.data('originHtml') || '保存');
-				}
-
-				// ip名单列表提交保存
-				form.on('submit(filter-iplist-save)', function(data) {
-					var field = data.field;
-
-					setIplistSaving(true);
-
-					$.post('/ip/filter/rule/update', {id: field.id, content: field.content.trim()}, function(data) {
-						setIplistSaving(false);
-						if (data && data.code == 200) {
-							table.reloadData('id-table-iplist');
-							layer.closeLast('page');
-							popup.success("已保存");
-							return true;
-						} else {
-							popup.failure(data.msg);
-							return false;
-						}
-					}, "json").fail(function() {
-						setIplistSaving(false);
-						popup.failure('请求失败，请重试');
-					});
-
-					return false;
-				});
-
-				form.on('switch(filter-ip-module-state)', function(obj) {
-					var name = this.name;
-					var state = this.checked ? 'on' : 'off';
-					var param = {siteId: $('#site').val(), state : state}
-					param[name] = name;
-					$.post('/ip/filter/config/state/update', param, function(data) {
-						if (data && data.code == 200) {
-							return true;
-						} else {
-							popup.failure(data.msg);
-							return false;
-						}
-					}, "json");
 				});
 			});
 		</script>
