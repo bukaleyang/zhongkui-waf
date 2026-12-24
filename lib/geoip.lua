@@ -86,8 +86,16 @@ function _M.lookup(ip)
 
     local geoip_cfg = get_site_config("geoip") or {}
 
-    -- 地域封禁独立开关：仅由 geoip.state 决定，与 IP 黑名单开关互不影响
-    local geo_enabled = geoip_cfg.state == 'on'
+    -- 显式 geoip.state 独立于 IP 黑名单开关；旧配置缺少 state 时沿用 blackIP 开关
+    local geo_enabled
+    if geoip_cfg.state == 'on' then
+        geo_enabled = true
+    elseif geoip_cfg.state == 'off' then
+        geo_enabled = false
+    else
+        local blackip_cfg = get_site_config("blackIP")
+        geo_enabled = type(blackip_cfg) == 'table' and blackip_cfg.state == 'on'
+    end
 
     local function build_code_set(list)
         if not geo_enabled or type(list) ~= 'table' then

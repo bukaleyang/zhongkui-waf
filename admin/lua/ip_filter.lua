@@ -192,13 +192,22 @@ local function get_effective_site_config(site_id)
     return effective, inherited, nil
 end
 
--- 地域封禁独立状态：仅由 geoip.state 决定，与 IP 黑名单开关互不影响
+-- 地域封禁状态下发：显式 geoip.state 独立于 IP 黑名单开关；
+-- 旧配置缺少 state 时回退 blackIP 开关（与运行时 geoip.lua 保持一致）
 local function resolve_geo_state(site_cfg)
     local geoip_cfg = site_cfg and site_cfg.geoip
-    if type(geoip_cfg) == 'table' and geoip_cfg.state == 'on' then
-        return 'on'
+    if type(geoip_cfg) == 'table' then
+        if geoip_cfg.state == 'on' then
+            return 'on', true
+        elseif geoip_cfg.state == 'off' then
+            return 'off', true
+        end
     end
-    return 'off'
+    local blackip_cfg = site_cfg and site_cfg.blackIP
+    if type(blackip_cfg) == 'table' and blackip_cfg.state == 'on' then
+        return 'on', false
+    end
+    return 'off', false
 end
 
 local function get_geoip_db_status()
@@ -272,8 +281,10 @@ function _M.do_request()
                     local data = {}
                     data.whiteIP = type(effective.whiteIP) == 'table' and effective.whiteIP or {state = 'off'}
                     data.blackIP = type(effective.blackIP) == 'table' and effective.blackIP or {state = 'off'}
+                    local geo_state, geo_state_explicit = resolve_geo_state(effective)
                     data.geoip = {
-                        state = resolve_geo_state(effective),
+                        state = geo_state,
+                        stateExplicit = geo_state_explicit,
                         disallowCountrys = json_array(countries),
                         disallowProvinces = json_array(provinces),
                         inherited = inherited,
