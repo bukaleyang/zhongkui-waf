@@ -46,10 +46,11 @@
 				color: #1f2d3d;
 				line-height: 22px;
 			}
-			.geo-badge,
-			.geo-scope-tag {
+			/* 运行状态标签：绿色等语义色只用于表达启用/停用/待生效状态 */
+			.geo-badge {
 				display: inline-flex;
 				align-items: center;
+				gap: 5px;
 				height: 22px;
 				padding: 0 8px;
 				border-radius: 4px;
@@ -58,6 +59,14 @@
 				line-height: 20px;
 				white-space: nowrap;
 				box-sizing: border-box;
+			}
+			.geo-badge::before {
+				content: "";
+				width: 6px;
+				height: 6px;
+				border-radius: 50%;
+				background: currentColor;
+				flex: none;
 			}
 			.geo-badge-on {
 				color: #1a8f55;
@@ -79,15 +88,30 @@
 				background: #fef1f0;
 				border: 1px solid #f5c7c4;
 			}
-			.geo-scope-tag {
-				border: 1px solid #d9e6ff;
-				color: #2d6fc4;
-				background: #f4f8ff;
+			/* 状态与配置来源之间的分隔，避免两类信息被读成同级标签 */
+			.geo-title-divider {
+				display: inline-block;
+				width: 1px;
+				height: 14px;
+				margin: 0 -2px;
+				background: #dfe4ec;
+				flex: none;
 			}
-			.geo-scope-tag.custom {
-				border-color: #d6e8dc;
-				color: #237a4b;
-				background: #f3faf5;
+			/* 配置来源标签：与状态标签保持同尺寸与排版，仅用中性色区分层级 */
+			.geo-scope-tag {
+				display: inline-flex;
+				align-items: center;
+				height: 22px;
+				padding: 0 8px;
+				border: 1px solid #dce2eb;
+				border-radius: 4px;
+				background: #f5f7fa;
+				color: #4a5668;
+				font-size: 12px;
+				font-weight: 500;
+				line-height: 20px;
+				white-space: nowrap;
+				box-sizing: border-box;
 			}
 			.geo-header-right {
 				display: flex;
@@ -173,11 +197,6 @@
 				color: #b53c37;
 				background: #fef3f2;
 				border: 1px solid #f5cbc8;
-			}
-			.geo-banner-info {
-				color: #33689e;
-				background: #f4f8fe;
-				border: 1px solid #d8e5f6;
 			}
 			.geo-banner-link {
 				color: var(--geo-accent);
@@ -357,29 +376,37 @@
 				cursor: not-allowed;
 				text-decoration: none;
 			}
-			/* 与状态标签同尺寸，但用主题色描边+填充表示可操作 */
+			/* 低频恢复操作：文字链按钮，与状态/来源标签保持明确区分 */
 			.geo-inherit-btn {
 				display: inline-flex;
 				align-items: center;
+				gap: 3px;
 				height: 22px;
-				padding: 0 8px;
-				border: 1px solid var(--geo-accent);
+				padding: 0 4px;
+				border: 0;
 				border-radius: 4px;
-				background: var(--geo-accent-soft);
+				background: transparent;
 				color: var(--geo-accent);
 				cursor: pointer;
 				font-size: 12px;
 				line-height: 20px;
+				white-space: nowrap;
 				box-sizing: border-box;
+				transition: background-color .15s, color .15s;
+			}
+			.geo-inherit-btn i.layui-icon {
+				font-size: 12px;
+				line-height: 1;
 			}
 			.geo-inherit-btn:hover:not(:disabled) {
-				background: var(--geo-accent);
-				color: #fff;
+				background: var(--geo-accent-soft);
+				color: var(--geo-accent);
 				text-decoration: none;
 			}
 			.geo-inherit-btn:disabled {
-				border-color: #d9e0ea;
-				background: #f7f9fc;
+				background: transparent;
+				color: #b8c0cc;
+				cursor: not-allowed;
 			}
 			.geo-selected {
 				border: 1px solid #e8ecf3;
@@ -470,7 +497,7 @@
 				line-height: 22px;
 				padding: 0 6px;
 				border: 1px dashed #c6d4e6;
-				border-radius: 12px;
+				border-radius: 4px;
 				background: #fff;
 				color: #5b6577;
 				font-size: 12px;
@@ -981,8 +1008,9 @@
 						<div class="geo-title-group">
 							<span class="geo-card-title">地域级IP黑名单</span>
 							<span class="geo-badge geo-badge-off" id="geo-status-badge">加载中</span>
+							<span class="geo-title-divider" id="geo-title-divider" style="display:none;"></span>
 							<span class="geo-scope-tag" id="geo-scope-tag" style="display:none;">跟随全局</span>
-							<button type="button" class="geo-link-btn geo-inherit-btn" id="geo-inherit-btn" style="display:none;">切换为跟随全局</button>
+							<button type="button" class="geo-link-btn geo-inherit-btn" id="geo-inherit-btn" style="display:none;" title="删除站点独立地域封禁配置，改为跟随全局（不影响 IP 白名单/黑名单）"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
 						</div>
 						<div class="geo-header-right">
 							<span class="geo-db-chip" id="geo-db-chip" style="display:none;"></span>
@@ -1005,10 +1033,6 @@
 							<i class="layui-icon layui-icon-tips"></i>
 							<span id="geo-db-banner-text"></span>
 							<a class="geo-banner-link" href="../system/system.html" target="_blank">前往系统设置</a>
-						</div>
-						<div class="geo-banner geo-banner-info" id="geo-inherit-banner" style="display:none;">
-							<i class="layui-icon layui-icon-tips"></i>
-							<span id="geo-inherit-banner-text"></span>
 						</div>
 						<div class="geo-toolbar">
 							<div class="geo-scope-switch" id="geo-scope-switch">
@@ -1539,18 +1563,21 @@
 
 					var isSite = state.siteId !== '0';
 					if (!isSite || !state.loaded) {
-						$('#geo-scope-tag').hide();
-						$('#geo-inherit-btn').hide();
-						$('#geo-inherit-banner').hide();
+						$('#geo-title-divider, #geo-scope-tag, #geo-inherit-btn').hide();
 					} else if (state.inherited) {
-						$('#geo-scope-tag').show().removeClass('custom').text('跟随全局');
+						$('#geo-title-divider').show();
+						$('#geo-scope-tag')
+							.show()
+							.attr('title', '当前站点跟随全局配置，直接使用全局地域封禁设置；修改并保存后将创建站点独立配置')
+							.text('跟随全局');
 						$('#geo-inherit-btn').hide();
-						$('#geo-inherit-banner-text').text('当前站点继承全局地域封禁配置；修改并保存后将创建站点独立配置，不再跟随全局变化。');
-						$('#geo-inherit-banner').show();
 					} else {
-						$('#geo-scope-tag').show().addClass('custom').text('站点独立配置');
+						$('#geo-title-divider').show();
+						$('#geo-scope-tag')
+							.show()
+							.attr('title', '当前站点使用独立配置，不受全局设置变更影响')
+							.text('站点独立配置');
 						$('#geo-inherit-btn').show();
-						$('#geo-inherit-banner').hide();
 					}
 
 					var $dbChip = $('#geo-db-chip');
@@ -1621,7 +1648,7 @@
 					} else if (state.saving) {
 						$status.text('正在保存地域封禁设置...');
 					} else if (state.inheriting) {
-						$status.text('正在切换为跟随全局...');
+						$status.text('正在恢复跟随全局...');
 					} else if (state.confirmOpen) {
 						$status.text('请在确认窗口中确认操作');
 					} else if (state.ipSwitchBusy) {
@@ -1631,7 +1658,10 @@
 					} else if (state.saveError) {
 						$status.text(state.saveError).addClass('is-error');
 					} else if (isDirty()) {
-						$status.text('有未保存的修改，保存后生效').addClass('is-dirty');
+						// 继承站点首次保存会创建站点独立配置，在保存栏就地告知即可，无需上方常驻说明
+						$status.text(state.siteId !== '0' && state.inherited
+							? '有未保存的修改，保存后将创建站点独立配置'
+							: '有未保存的修改，保存后生效').addClass('is-dirty');
 					} else {
 						$status.text('当前配置已保存').addClass('is-ok');
 					}
@@ -2375,8 +2405,8 @@
 						return;
 					}
 					var siteId = state.siteId;
-					var message = '切换为跟随全局后，站点当前的地域封禁独立配置将被删除，此后直接使用全局设置。' +
-						(isDirty() ? '当前未保存的修改也会被丢弃。' : '') + '是否确认切换？';
+					var message = '恢复后将删除站点独立的地域封禁配置，改用全局设置（不影响 IP 白名单/黑名单）。' +
+						(isDirty() ? '当前未保存的修改也将丢失。' : '');
 					var released = false;
 					// 确认弹窗打开期间继续锁定页面，防止站点或配置在确认前被切换
 					var releaseConfirm = function() {
@@ -2391,8 +2421,8 @@
 					refreshUi();
 					layer.confirm(message, {
 						icon: 3,
-						title: '切换为跟随全局',
-						btn: ['确认切换', '取消'],
+						title: '恢复跟随全局',
+						btn: ['确认恢复', '取消'],
 						end: function() {
 							releaseConfirm();
 						}
@@ -2421,7 +2451,7 @@
 						}).done(function(res) {
 							if (res && Number(res.code) === 200) {
 								state.inheriting = false;
-								popup.success('已切换为跟随全局');
+								popup.success('已恢复为跟随全局配置');
 								loadConfig();
 							} else {
 								failInherit((res && res.msg) ? String(res.msg) : '未知错误');
