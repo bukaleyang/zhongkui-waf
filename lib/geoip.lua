@@ -71,17 +71,74 @@ local function new_intranet_result()
     }
 end
 
+-- 数据库加载失败后的重试间隔（秒）：避免数据库缺失时每个请求都重复打开文件并刷错误日志
+local INIT_RETRY_INTERVAL = 30
+local init_retry_at = 0
+
+local function current_time()
+    if ngx.now then
+        return ngx.now()
+    end
+    return os.time()
+end
+
+local function ensure_geo_inited()
+    if geo.initted() then
+        return true
+    end
+
+    local now = current_time()
+    if now < init_retry_at then
+        return false
+    end
+
+    local ok, init_err = geo.init(db_file)
+    if not ok then
+        init_retry_at = now + INIT_RETRY_INTERVAL
+        ngx.log(ngx.ERR, 'failed to init geoip db: ', tostring(init_err))
+        return false
+    end
+
+    init_retry_at = 0
+    return true
+end
+
+-- 按配置表缓存已编译的编码集合：配置表在 worker reload 时整体替换，弱键让旧配置可被回收
+local compiled_code_sets = setmetatable({}, { __mode = 'k' })
+
+local function compile_code_set(list)
+    if type(list) ~= 'table' then
+        return nil
+    end
+
+    local cached = compiled_code_sets[list]
+    if cached ~= nil then
+        return cached or nil
+    end
+
+    local set = {}
+    for _, code in ipairs(list) do
+        if type(code) == 'string' and code ~= '' and not set[code] then
+            set[code] = 1
+        end
+    end
+
+    if not next(set) then
+        compiled_code_sets[list] = false
+        return nil
+    end
+
+    compiled_code_sets[list] = set
+    return set
+end
+
 function _M.lookup(ip)
     if is_private_ip(ip) then
         return new_intranet_result()
     end
 
-    if not geo.initted() then
-        local ok, init_err = geo.init(db_file)
-        if not ok then
-            ngx.log(ngx.ERR, 'failed to init geoip db: ', tostring(init_err))
-            return new_default_result()
-        end
+    if not ensure_geo_inited() then
+        return new_default_result()
     end
 
     local geoip_cfg = get_site_config("geoip") or {}
@@ -97,27 +154,13 @@ function _M.lookup(ip)
         geo_enabled = type(blackip_cfg) == 'table' and blackip_cfg.state == 'on'
     end
 
-    local function build_code_set(list)
-        if not geo_enabled or type(list) ~= 'table' then
-            return nil
-        end
-
-        local set = {}
-        for _, code in ipairs(list) do
-            if type(code) == 'string' and code ~= '' and not set[code] then
-                set[code] = 1
-            end
-        end
-
-        if not next(set) then
-            return nil
-        end
-        return set
+    local disallow_country_table = nil
+    local disallow_province_table = nil
+    if geo_enabled then
+        disallow_country_table = compile_code_set(geoip_cfg['disallowCountrys'])
+        -- 省级配置使用 "CN-ZJ"、"CN-HK" 等键，港澳台在下方归属修正后再匹配
+        disallow_province_table = compile_code_set(geoip_cfg['disallowProvinces'])
     end
-
-    local disallow_country_table = build_code_set(geoip_cfg['disallowCountrys'])
-    -- 省级配置使用 "CN-ZJ"、"CN-HK" 等键，港澳台在下方归属修正后再匹配
-    local disallow_province_table = build_code_set(geoip_cfg['disallowProvinces'])
 
     local is_allowed = true
     local country = nil
@@ -128,8 +171,14 @@ function _M.lookup(ip)
 
     --support ipv6 e.g. 2001:4860:0:1001::3004:ef68
     local pass, res, err = pcall(geo.lookup, ip)
-    if not pass or not res then
-        ngx.log(ngx.ERR, 'failed to lookup by ip,reason:', tostring(err))
+    if not pass then
+        ngx.log(ngx.ERR, 'failed to lookup by ip,reason:', tostring(res))
+        return new_default_result()
+    elseif not res then
+        -- IP 不在数据库中属于正常情况，不按错误刷日志；仅真实查询失败记录 ERR
+        if type(err) ~= 'string' or not err:find('not found', 1, true) then
+            ngx.log(ngx.ERR, 'failed to lookup by ip,reason:', tostring(err))
+        end
         return new_default_result()
     else
         country = res['country']
