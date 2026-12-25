@@ -11,6 +11,8 @@ local cjson = require "cjson"
 local ipairs = ipairs
 local pairs = pairs
 local tonumber = tonumber
+local type = type
+local pcall = pcall
 
 local sort = table.sort
 local concat = table.concat
@@ -31,6 +33,7 @@ local to_char_array = stringutf8.to_char_array
 
 local read_file_to_table = file.read_file_to_table
 local read_file_to_string = file.read_file_to_string
+local is_file_exists = file.is_file_exists
 
 local get_site_security_modules = config.get_site_security_modules
 local is_global_option_on = config.is_global_option_on
@@ -55,42 +58,58 @@ local function init_ac(file_path)
     end
 end
 
+local function read_json_table(path)
+    local content = read_file_to_string(path)
+    if not content then
+        return nil
+    end
+    local ok, value = pcall(cjson_decode, content)
+    if not ok or type(value) ~= 'table' then
+        return nil
+    end
+    return value
+end
+
+local function global_sensitive_enabled()
+    local ok, enabled = pcall(is_global_option_on, 'sensitiveDataFilter')
+    return ok and enabled == true
+end
+
 local function load_site_sensitive_words_ac()
+    -- 全局敏感词 AC 始终构建，供继承全局或全局视图使用；
+    -- 站点独立只在存在站点敏感词文件时生效（空文件表示站点清空敏感词，不回退全局）
+    local ac_global = init_ac(config.CONF_PATH .. '/global_rules/sensitiveWords')
+    acs['global'] = ac_global
+
     local website_path = config.CONF_PATH .. '/website.json'
-    local json = read_file_to_string(website_path)
-    if json then
-        local ac_global = nil
-        if is_global_option_on('sensitiveDataFilter') then
-            ac_global = init_ac(config.CONF_PATH .. '/global_rules/sensitiveWords')
-            acs['global'] = ac_global
+    local t = read_json_table(website_path)
+    local sites = t and t.rules
+    if not sites then
+        return
+    end
+
+    local global_enabled = global_sensitive_enabled()
+    for _, site in pairs(sites) do
+        local site_dir = config.CONF_PATH .. '/sites/' .. tostring(site.id)
+        local site_config = read_json_table(site_dir .. '/config.json')
+        local enabled = global_enabled
+        if site_config and type(site_config.sensitiveDataFilter) == 'table' then
+            enabled = site_config.sensitiveDataFilter.state == 'on'
         end
 
-        local t = cjson_decode(json)
-        local sites = t.rules
-        if sites then
-            for _, site in pairs(sites) do
-                local ac_site = nil
-
-                local site_dir = config.CONF_PATH .. '/sites/' .. tostring(site.id)
-                local config_file = site_dir .. '/config.json'
-                local config_str = read_file_to_string(config_file)
-                if config_str then
-                    local site_config = cjson_decode(config_str)
-                    if site_config and site_config.sensitiveDataFilter.state == 'on' then
-                        ac_site = init_ac(site_dir .. '/rules/sensitiveWords')
-                        if not ac_site then
-                            ac_site = ac_global
-                        end
-                    end
-                end
-
-                if ac_site then
-                    local server_names = site['serverNames']
-                    for _, server in pairs(server_names) do
-                        acs[server] = ac_site
-                    end
-                end
+        local ac_site = false
+        if enabled then
+            local site_words = site_dir .. '/rules/sensitiveWords'
+            if is_file_exists(site_words) then
+                ac_site = init_ac(site_words) or false
+            else
+                ac_site = ac_global or false
             end
+        end
+
+        local server_names = site['serverNames'] or {}
+        for _, server in pairs(server_names) do
+            acs[server] = ac_site
         end
     end
 end
@@ -229,7 +248,10 @@ function _M.data_filter(content)
 
     if is_site_option_on('sensitiveDataFilter') then
         local server_name = ngx.ctx.server_name
-        local ac_site = acs[server_name] or acs['global']
+        local ac_site = acs[server_name]
+        if ac_site == nil then
+            ac_site = acs['global']
+        end
         if ac_site then
             local text = _M.textPreprocessing(content)
             local t = ac_site:match(text, true)

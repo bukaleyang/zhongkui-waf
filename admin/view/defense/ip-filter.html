@@ -5,12 +5,13 @@
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
 		<title>IP黑白名单</title>
 		<link href="../../component/pear/css/pear.css" rel="stylesheet">
+		<link href="../../css/site-inherit.css" rel="stylesheet">
 		<style>
-			/* 主题色变量：默认蓝，页面加载时由 JS 读取 Pear 主题（localStorage）覆盖 */
+			/* 复用公共主题色变量，未取到主题时回退默认蓝 */
 			:root {
-				--geo-accent: #2D8CF0;
-				--geo-accent-soft: #f0f7ff;
-				--geo-accent-bg: #e8f3ff;
+				--geo-accent: var(--site-inherit-accent, #2D8CF0);
+				--geo-accent-soft: var(--site-inherit-accent-soft, #f0f7ff);
+				--geo-accent-bg: var(--site-inherit-accent-soft, #f0f7ff);
 			}
 			/* 弹窗内容区改为纵向弹性布局：文本域自适应高度，按钮固定在底部留白处 */
 			#id-form-iplist.layui-layer-wrap {
@@ -19,10 +20,23 @@
 				height: 100%;
 				box-sizing: border-box;
 			}
-			/* 模块开关与左侧文字垂直居中：layui 默认开关中心比标签文字中心低 1px */
-			#id-whiteip-state + .layui-form-switch,
-			#id-blackip-state + .layui-form-switch {
-				margin-top: 7px;
+			/* IP 黑白名单开关、来源标签与恢复按钮同一行：垂直居中并允许窄屏换行 */
+			.ip-scope-row {
+				display: flex;
+				align-items: center;
+				flex-wrap: wrap;
+				gap: 4px 8px;
+				padding: 4px 0;
+			}
+			.ip-scope-row .layui-form-label {
+				float: none;
+				width: auto;
+				padding: 9px 2px 9px 0;
+				white-space: nowrap;
+			}
+			.ip-scope-row #id-whiteip-state + .layui-form-switch,
+			.ip-scope-row #id-blackip-state + .layui-form-switch {
+				margin-top: 0;
 			}
 
 			/* 地域封禁卡片 */
@@ -87,31 +101,6 @@
 				color: #cf4a45;
 				background: #fef1f0;
 				border: 1px solid #f5c7c4;
-			}
-			/* 状态与配置来源之间的分隔，避免两类信息被读成同级标签 */
-			.geo-title-divider {
-				display: inline-block;
-				width: 1px;
-				height: 14px;
-				margin: 0 -2px;
-				background: #dfe4ec;
-				flex: none;
-			}
-			/* 配置来源标签：与状态标签保持同尺寸与排版，仅用中性色区分层级 */
-			.geo-scope-tag {
-				display: inline-flex;
-				align-items: center;
-				height: 22px;
-				padding: 0 8px;
-				border: 1px solid #dce2eb;
-				border-radius: 4px;
-				background: #f5f7fa;
-				color: #4a5668;
-				font-size: 12px;
-				font-weight: 500;
-				line-height: 20px;
-				white-space: nowrap;
-				box-sizing: border-box;
 			}
 			.geo-header-right {
 				display: flex;
@@ -376,38 +365,6 @@
 				cursor: not-allowed;
 				text-decoration: none;
 			}
-			/* 低频恢复操作：文字链按钮，与状态/来源标签保持明确区分 */
-			.geo-inherit-btn {
-				display: inline-flex;
-				align-items: center;
-				gap: 3px;
-				height: 22px;
-				padding: 0 4px;
-				border: 0;
-				border-radius: 4px;
-				background: transparent;
-				color: var(--geo-accent);
-				cursor: pointer;
-				font-size: 12px;
-				line-height: 20px;
-				white-space: nowrap;
-				box-sizing: border-box;
-				transition: background-color .15s, color .15s;
-			}
-			.geo-inherit-btn i.layui-icon {
-				font-size: 12px;
-				line-height: 1;
-			}
-			.geo-inherit-btn:hover:not(:disabled) {
-				background: var(--geo-accent-soft);
-				color: var(--geo-accent);
-				text-decoration: none;
-			}
-			.geo-inherit-btn:disabled {
-				background: transparent;
-				color: #b8c0cc;
-				cursor: not-allowed;
-			}
 			.geo-selected {
 				border: 1px solid #e8ecf3;
 				background: #fafbfd;
@@ -453,18 +410,16 @@
 				height: 24px;
 				padding: 0 3px 0 8px;
 				border-radius: 4px;
-				background: #eef5ff;
-				border: 1px solid #cfe3ff;
-				color: #1f5fa8;
+				/* 已选地区属于选中态数据标签，浅底与描边跟随主题色；旧浏览器回退中性灰 */
+				background: #f4f6f9;
+				border: 1px solid #e2e6ee;
+				background: color-mix(in srgb, var(--geo-accent) 9%, #fff);
+				border-color: color-mix(in srgb, var(--geo-accent) 28%, #fff);
+				color: #33465e;
 				font-size: 12px;
 				white-space: nowrap;
 				max-width: 220px;
 				box-sizing: border-box;
-			}
-			.geo-chip.province {
-				background: #eef9f1;
-				border-color: #cdebcf;
-				color: #1d7a3c;
 			}
 			.geo-chip-name {
 				overflow: hidden;
@@ -979,16 +934,22 @@
 					<div class="layui-card-header">IP黑白名单</div>
 					<div class="layui-card-body">
 						<div class="layui-row layui-form" lay-filter="filter-ip">
-							<div class="layui-col-md2">
-								<label class="layui-form-label" style="width: auto; padding: 9px 10px 9px 0;">白名单</label>
-								<div class="layui-input-block" style="margin-left: 0px;">
+							<div class="layui-col-md6">
+								<div class="ip-scope-row">
+									<label class="layui-form-label">白名单</label>
 									<input type="checkbox" name="whiteIP" lay-skin="switch" id="id-whiteip-state" module-id="whiteIP" lay-filter="filter-ip-module-state" title="ON|OFF" />
+									<span class="site-title-divider" id="whiteip-scope-divider" style="display:none;"></span>
+									<span class="site-scope-tag" id="whiteip-scope-tag" style="display:none;">跟随全局</span>
+									<button type="button" class="site-inherit-btn" id="whiteip-inherit-btn" style="display:none;" title="删除站点独立白名单开关配置，改为跟随全局（不影响名单内容与黑名单开关）"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
 								</div>
 							</div>
-							<div class="layui-col-md2">
-								<label class="layui-form-label" style="width: auto; padding: 9px 10px 9px 0;">黑名单</label>
-								<div class="layui-input-block" style="margin-left: 0px;">
+							<div class="layui-col-md6">
+								<div class="ip-scope-row">
+									<label class="layui-form-label">黑名单</label>
 									<input type="checkbox" name="blackIP" lay-skin="switch" id="id-blackip-state" module-id="blackIP" lay-filter="filter-ip-module-state" title="ON|OFF" />
+									<span class="site-title-divider" id="blackip-scope-divider" style="display:none;"></span>
+									<span class="site-scope-tag" id="blackip-scope-tag" style="display:none;">跟随全局</span>
+									<button type="button" class="site-inherit-btn" id="blackip-inherit-btn" style="display:none;" title="删除站点独立黑名单开关配置，改为跟随全局（不影响名单内容与白名单开关）"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
 								</div>
 							</div>
 						</div>
@@ -1008,9 +969,9 @@
 						<div class="geo-title-group">
 							<span class="geo-card-title">地域级IP黑名单</span>
 							<span class="geo-badge geo-badge-off" id="geo-status-badge">加载中</span>
-							<span class="geo-title-divider" id="geo-title-divider" style="display:none;"></span>
-							<span class="geo-scope-tag" id="geo-scope-tag" style="display:none;">跟随全局</span>
-							<button type="button" class="geo-link-btn geo-inherit-btn" id="geo-inherit-btn" style="display:none;" title="删除站点独立地域封禁配置，改为跟随全局（不影响 IP 白名单/黑名单）"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
+							<span class="site-title-divider" id="geo-title-divider" style="display:none;"></span>
+							<span class="site-scope-tag" id="geo-scope-tag" style="display:none;">跟随全局</span>
+							<button type="button" class="site-inherit-btn" id="geo-inherit-btn" style="display:none;" title="删除站点独立地域封禁配置，改为跟随全局（不影响 IP 白名单/黑名单）"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
 						</div>
 						<div class="geo-header-right">
 							<span class="geo-db-chip" id="geo-db-chip" style="display:none;"></span>
@@ -1119,6 +1080,7 @@
 		<script src="../../component/layui/layui.js"></script>
 		<script src="../../component/pear/pear.js"></script>
 		<script src="../../js/site.js"></script>
+		<script src="../../js/site-inherit.js"></script>
 
 		<script>
 			layui.use(['form','table','jquery','popup','element'], function() {
@@ -1159,6 +1121,8 @@
 					impact: null,
 					globalWafOff: false,
 					inherited: false,
+					ipInheriting: false,
+					ipInherited: { whiteIP: true, blackIP: true },
 					siteId: '0',
 					geoipDb: null,
 					baseline: { state: 'off', countries: [], provinces: [] },
@@ -1236,7 +1200,7 @@
 
 				// 写配置或保存确认流程进行中：禁止所有会修改页面状态的操作，避免并发写与快照不一致
 				function isBusy() {
-					return state.saving || state.preparingSave || state.inheriting || state.confirmOpen || state.ipSwitchBusy;
+					return state.saving || state.preparingSave || state.inheriting || state.ipInheriting || state.confirmOpen || state.ipSwitchBusy;
 				}
 
 				// 地域封禁区域的操作拦截（含 ipSwitchBusy）；视觉禁用另走 isGeoVisuallyLocked/isIpVisuallyLocked
@@ -1251,7 +1215,7 @@
 
 				// 视觉禁用不包含 ipSwitchBusy：开关保存期间控件保持可用外观，重复操作由事件拦截，避免禁用样式闪烁
 				function isVisualLock() {
-					return state.saving || state.preparingSave || state.inheriting || state.confirmOpen;
+					return state.saving || state.preparingSave || state.inheriting || state.ipInheriting || state.confirmOpen;
 				}
 
 				function isGeoVisuallyLocked() {
@@ -1580,6 +1544,30 @@
 						$('#geo-inherit-btn').show();
 					}
 
+					// IP 白名单/黑名单：仅开关跟随全局，名单内容始终为全局名单
+					var ipReady = state.loaded && !state.loading;
+					$.each([['whiteIP', '#whiteip'], ['blackIP', '#blackip']], function(_, item) {
+						var unit = item[0];
+						var prefix = item[1];
+						if (!isSite || !ipReady) {
+							$(prefix + '-scope-divider, ' + prefix + '-scope-tag, ' + prefix + '-inherit-btn').hide();
+						} else if (state.ipInherited[unit] !== false) {
+							$(prefix + '-scope-divider').show();
+							$(prefix + '-scope-tag')
+								.show()
+								.attr('title', '当前站点跟随全局开关设置；修改后将创建站点独立配置，名单内容仍使用全局名单')
+								.text('跟随全局');
+							$(prefix + '-inherit-btn').hide();
+						} else {
+							$(prefix + '-scope-divider').show();
+							$(prefix + '-scope-tag')
+								.show()
+								.attr('title', '当前站点使用独立开关配置，不受全局设置变更影响；名单内容仍使用全局名单')
+								.text('站点独立配置');
+							$(prefix + '-inherit-btn').show();
+						}
+					});
+
 					var $dbChip = $('#geo-db-chip');
 					var $dbBanner = $('#geo-db-banner');
 					if (!state.loaded || !state.geoipDb) {
@@ -1616,7 +1604,7 @@
 
 				// 无修改且无保存流程时不展示操作栏，避免常驻空白状态行干扰浏览
 				function shouldShowSaveBar() {
-					if (state.saving || state.preparingSave || state.inheriting || state.confirmOpen || state.saveError) {
+					if (state.saving || state.preparingSave || state.inheriting || state.ipInheriting || state.confirmOpen || state.saveError) {
 						return true;
 					}
 					return !!(state.loaded && state.dataReady && isDirty());
@@ -1647,7 +1635,7 @@
 						$status.text('正在估算所选地区近 7 天的请求影响...');
 					} else if (state.saving) {
 						$status.text('正在保存地域封禁设置...');
-					} else if (state.inheriting) {
+					} else if (state.inheriting || state.ipInheriting) {
 						$status.text('正在恢复跟随全局...');
 					} else if (state.confirmOpen) {
 						$status.text('请在确认窗口中确认操作');
@@ -1696,7 +1684,7 @@
 				}
 
 				function updateBusyClass() {
-					var busy = state.loading || state.dataLoading || state.saving || state.preparingSave || state.inheriting || state.confirmOpen;
+					var busy = state.loading || state.dataLoading || state.saving || state.preparingSave || state.inheriting || state.ipInheriting || state.confirmOpen;
 					$('#geo-card').toggleClass('geo-busy', busy);
 				}
 
@@ -1725,6 +1713,8 @@
 					$('#geo-scope-switch .geo-scope-btn').prop('disabled', geoLocked);
 					$('.geo-preset-btn').prop('disabled', geoLocked);
 					$('#geo-inherit-btn').prop('disabled', geoLocked || state.inherited || state.siteId === '0');
+					$('#whiteip-inherit-btn').prop('disabled', ipLocked || state.ipInherited.whiteIP !== false || state.siteId === '0');
+					$('#blackip-inherit-btn').prop('disabled', ipLocked || state.ipInherited.blackIP !== false || state.siteId === '0');
 					$('#geo-save-btn').prop('disabled', geoLocked || !isDirty());
 					$('#geo-reset-btn').prop('disabled', geoLocked || !isDirty());
 					$('#geo-retry-load-btn').prop('disabled', state.loading || state.dataLoading || isBusy());
@@ -1958,6 +1948,8 @@
 					state.saveError = '';
 					state.impact = null;
 					state.inherited = false;
+					state.ipInheriting = false;
+					state.ipInherited = { whiteIP: true, blackIP: true };
 					state.globalWafOff = false;
 					state.geoipDb = null;
 					state.baseline = {state: 'off', countries: [], provinces: []};
@@ -1982,6 +1974,11 @@
 						provinces: listToMap(provinces)
 					};
 					state.inherited = geo.inherited === true || geo.inherited === 1 || geo.inherited === 'true';
+					var scopeInherited = (res && res.inherited && typeof res.inherited === 'object') ? res.inherited : {};
+					state.ipInherited = {
+						whiteIP: scopeInherited.whiteIP !== false,
+						blackIP: scopeInherited.blackIP !== false
+					};
 					state.globalWafOff = !!res.globalWafOff;
 					state.geoipDb = (res.geoipDb && typeof res.geoipDb === 'object') ? res.geoipDb : null;
 					state.loaded = true;
@@ -2372,8 +2369,17 @@
 								countries: listToMap(current.countries),
 								provinces: listToMap(current.provinces)
 							};
-							if (state.siteId !== '0') {
+							var scopeInherited = (res.inherited && typeof res.inherited === 'object') ? res.inherited : {};
+							if (typeof scopeInherited.geoip === 'boolean') {
+								state.inherited = scopeInherited.geoip;
+							} else if (state.siteId !== '0') {
 								state.inherited = false;
+							}
+							if (typeof scopeInherited.whiteIP === 'boolean') {
+								state.ipInherited.whiteIP = scopeInherited.whiteIP;
+							}
+							if (typeof scopeInherited.blackIP === 'boolean') {
+								state.ipInherited.blackIP = scopeInherited.blackIP;
 							}
 							state.impact = null;
 							refreshUi();
@@ -2462,6 +2468,118 @@
 					}, function(index) {
 						layer.close(index);
 						releaseConfirm();
+					});
+				}
+
+				// IP 白名单/黑名单仅开关跟随全局，恢复时只删除对应开关的站点覆盖项
+				function requestIpInherit(moduleId) {
+					if ((moduleId !== 'whiteIP' && moduleId !== 'blackIP') || state.siteId === '0' ||
+						state.ipInherited[moduleId] !== false || isInteractionLocked()) {
+						return;
+					}
+					var siteId = state.siteId;
+					var label = moduleId === 'whiteIP' ? '白名单开关' : '黑名单开关';
+					var message = '恢复后将删除站点独立的 IP ' + label + '配置，改用全局设置（不影响名单内容与其他设置）。';
+					var released = false;
+					// 确认弹窗打开期间继续锁定页面，防止站点或配置在确认前被切换
+					var releaseConfirm = function() {
+						if (released) {
+							return;
+						}
+						released = true;
+						state.confirmOpen = false;
+						refreshUi();
+					};
+					state.confirmOpen = true;
+					refreshUi();
+					layer.confirm(message, {
+						icon: 3,
+						title: '恢复跟随全局',
+						btn: ['确认恢复', '取消'],
+						end: function() {
+							releaseConfirm();
+						}
+					}, function(index) {
+						layer.close(index);
+						releaseConfirm();
+						if (state.siteId !== siteId || isInteractionLocked()) {
+							return;
+						}
+						state.ipInheriting = true;
+						state.saveError = '';
+						refreshUi();
+
+						var failInherit = function(messageText) {
+							state.ipInheriting = false;
+							refreshUi();
+							popup.failure('恢复失败：' + messageText);
+						};
+
+						$.ajax({
+							url: '/ip/filter/config/inherit',
+							type: 'POST',
+							data: {siteId: siteId, moduleId: moduleId},
+							dataType: 'json',
+							timeout: GEO_SAVE_TIMEOUT
+						}).done(function(res) {
+							if (res && Number(res.code) === 200) {
+								var scopeInherited = (res.inherited && typeof res.inherited === 'object') ? res.inherited : {};
+								if (typeof scopeInherited[moduleId] === 'boolean') {
+									state.ipInherited[moduleId] = scopeInherited[moduleId];
+								}
+								refreshUi();
+								popup.success('已恢复为跟随全局配置');
+								syncIpSwitchStates(siteId);
+							} else {
+								failInherit((res && res.msg) ? String(res.msg) : '未知错误');
+							}
+						}).fail(function(xhr, textStatus) {
+							failInherit(textStatus === 'timeout' ? '请求超时，请检查网络后重试' : '请求失败，请检查网络后重试');
+						});
+					}, function(index) {
+						layer.close(index);
+						releaseConfirm();
+					});
+				}
+
+				// 恢复开关跟随全局后仅同步 IP 黑白名单开关状态，避免丢弃未保存的地域封禁草稿
+				function syncIpSwitchStates(siteId) {
+					$.ajax({
+						url: '/ip/filter/config/get',
+						data: {siteId: siteId},
+						dataType: 'json',
+						timeout: 15000
+					}).done(function(res) {
+						if (state.siteId !== siteId) {
+							return;
+						}
+						if (res && Number(res.code) === 200) {
+							var data = null;
+							try {
+								data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+							} catch (e) {
+								data = null;
+							}
+							if (data && typeof data === 'object') {
+								state.ipInheriting = false;
+								$('#id-whiteip-state').prop('checked', !!(data.whiteIP && data.whiteIP.state === 'on'));
+								$('#id-blackip-state').prop('checked', !!(data.blackIP && data.blackIP.state === 'on'));
+								var scopeInherited = (res.inherited && typeof res.inherited === 'object') ? res.inherited : {};
+								state.ipInherited = {
+									whiteIP: scopeInherited.whiteIP !== false,
+									blackIP: scopeInherited.blackIP !== false
+								};
+								state.globalWafOff = !!res.globalWafOff;
+								refreshUi();
+								return;
+							}
+						}
+						// 同步失败时整页重载配置，确保界面与后端一致
+						loadConfig();
+					}).fail(function() {
+						if (state.siteId === siteId) {
+							loadConfig();
+						}
 					});
 				}
 
@@ -2598,37 +2716,99 @@
 							refreshUi();
 							return;
 						}
-						var params = {
-							siteId: state.siteId,
-							state: checked ? 'on' : 'off'
-						};
-						params[moduleId] = moduleId;
-						state.ipSwitchBusy = true;
-						refreshUi();
+						var siteId = state.siteId;
 
-						var onFail = function(message) {
-							state.ipSwitchBusy = false;
+						var proceed = function() {
+							if (state.siteId !== siteId) {
+								revertSwitch(elem, checked);
+								refreshUi();
+								return;
+							}
+							var params = {
+								siteId: siteId,
+								state: checked ? 'on' : 'off'
+							};
+							params[moduleId] = moduleId;
+							state.ipSwitchBusy = true;
+							refreshUi();
+
+							var onFail = function(message) {
+								state.ipSwitchBusy = false;
+								revertSwitch(elem, checked);
+								refreshUi();
+								popup.failure(message);
+							};
+
+							$.ajax({
+								url: '/ip/filter/config/state/update',
+								type: 'POST',
+								data: params,
+								dataType: 'json',
+								timeout: GEO_SAVE_TIMEOUT
+							}).done(function(res) {
+								if (res && Number(res.code) === 200) {
+									state.ipSwitchBusy = false;
+									if (res.inherited && typeof res.inherited === 'object' && typeof res.inherited[moduleId] === 'boolean') {
+										state.ipInherited[moduleId] = res.inherited[moduleId];
+									}
+									refreshUi();
+									popup.success((moduleId === 'whiteIP' ? 'IP白名单' : 'IP黑名单') + '已' + (checked ? '开启' : '关闭'));
+								} else {
+									onFail((res && res.msg) ? String(res.msg) : '操作失败');
+								}
+							}).fail(function(xhr, textStatus) {
+								onFail(textStatus === 'timeout' ? '请求超时，请重试' : '网络异常，操作失败');
+							});
+						};
+
+						// 站点跟随全局时首次修改开关需确认创建站点独立配置
+						if (siteId === '0' || state.ipInherited[moduleId] === false) {
+							proceed();
+							return;
+						}
+
+						var settled = false;
+						var released = false;
+						var releaseConfirm = function() {
+							if (released) {
+								return;
+							}
+							released = true;
+							state.confirmOpen = false;
+							refreshUi();
+						};
+						var message = '当前站点跟随全局开关设置，修改后将创建站点独立配置（仅对当前站点生效），不影响全局设置；IP 名单内容仍使用全局名单。';
+						state.confirmOpen = true;
+						refreshUi();
+						layer.confirm(message, {
+							icon: 3,
+							title: '创建站点独立配置',
+							btn: ['继续修改', '取消'],
+							end: function() {
+								// 关闭按钮、取消、Esc：恢复开关原状态
+								if (!settled) {
+									settled = true;
+									releaseConfirm();
+									revertSwitch(elem, checked);
+									refreshUi();
+								}
+							}
+						}, function(index) {
+							settled = true;
+							layer.close(index);
+							releaseConfirm();
+							if (state.siteId !== siteId || isIpLocked()) {
+								revertSwitch(elem, checked);
+								refreshUi();
+								return;
+							}
+							proceed();
+						}, function(index) {
+							settled = true;
+							layer.close(index);
+							releaseConfirm();
 							revertSwitch(elem, checked);
 							refreshUi();
-							popup.failure(message);
-						};
-
-						$.ajax({
-							url: '/ip/filter/config/state/update',
-							type: 'POST',
-							data: params,
-							dataType: 'json',
-							timeout: GEO_SAVE_TIMEOUT
-						}).done(function(res) {
-							if (res && Number(res.code) === 200) {
-								state.ipSwitchBusy = false;
-								refreshUi();
-								popup.success((moduleId === 'whiteIP' ? 'IP白名单' : 'IP黑名单') + '已' + (checked ? '开启' : '关闭'));
-							} else {
-								onFail((res && res.msg) ? String(res.msg) : '操作失败');
-							}
-						}).fail(function(xhr, textStatus) {
-							onFail(textStatus === 'timeout' ? '请求超时，请重试' : '网络异常，操作失败');
 						});
 					});
 
@@ -2839,6 +3019,18 @@
 						resetDraft();
 					});
 					$('#geo-inherit-btn').on('click', requestInherit);
+					$('#whiteip-inherit-btn').on('click', function() {
+						if ($(this).prop('disabled')) {
+							return;
+						}
+						requestIpInherit('whiteIP');
+					});
+					$('#blackip-inherit-btn').on('click', function() {
+						if ($(this).prop('disabled')) {
+							return;
+						}
+						requestIpInherit('blackIP');
+					});
 					$('#geo-retry-load-btn').on('click', retryLoad);
 
 					$('#id-form-iplist').on('click', '[lay-on="cancel"]', function() {
@@ -2857,35 +3049,7 @@
 					});
 				}
 
-				// 主题色跟随：读取 Pear 主题写入 localStorage 的主色/浅色，覆盖本页 CSS 变量；
-				// 同源其他页面（如主题设置）修改时会触发 storage 事件，实时更新
-				function applyThemeAccent() {
-					var color = null;
-					var second = null;
-					try {
-						color = localStorage.getItem('theme-color-color');
-						second = localStorage.getItem('theme-color-second');
-					} catch (e) {
-						return;
-					}
-					var style = document.documentElement.style;
-					if (color) {
-						style.setProperty('--geo-accent', color);
-					}
-					if (second) {
-						style.setProperty('--geo-accent-soft', second);
-						style.setProperty('--geo-accent-bg', second);
-					}
-				}
-
 				$(function() {
-					applyThemeAccent();
-					$(window).on('storage', function(e) {
-						var oe = e.originalEvent;
-						if (oe && (oe.key === 'theme-color-color' || oe.key === 'theme-color-second')) {
-							applyThemeAccent();
-						}
-					});
 					bindEvents();
 					loadSiteOptions($('#site'), function() {
 						form.render(null, 'filter-form-sites');

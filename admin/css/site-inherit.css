@@ -1,0 +1,109 @@
+/* 站点继承来源标签与恢复跟随全局操作 */
+:root {
+	--site-inherit-accent: #2d8cf0;
+	--site-inherit-accent-soft: #f0f7ff;
+}
+.site-card-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 14px;
+	height: 42px;
+}
+.site-title-group {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	min-width: 0;
+}
+.site-card-title {
+	font-size: 15px;
+	font-weight: 600;
+	color: #1f2d3d;
+	line-height: 22px;
+}
+/* 配置标题与来源之间的分隔，避免标题和来源标签被读成同级信息 */
+.site-title-divider {
+	display: inline-block;
+	width: 1px;
+	height: 14px;
+	margin: 0 -2px;
+	background: #dfe4ec;
+	flex: none;
+}
+/* 配置来源标签：中性色，不与状态语义色混用 */
+.site-scope-tag {
+	display: inline-flex;
+	align-items: center;
+	height: 22px;
+	padding: 0 8px;
+	border: 1px solid #dce2eb;
+	border-radius: 4px;
+	background: #f5f7fa;
+	color: #4a5668;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 20px;
+	white-space: nowrap;
+	box-sizing: border-box;
+}
+/* 低频恢复操作：文字链按钮，与来源标签保持明确区分 */
+.site-inherit-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	height: 22px;
+	padding: 0 4px;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--site-inherit-accent);
+	cursor: pointer;
+	font-size: 12px;
+	line-height: 20px;
+	white-space: nowrap;
+	box-sizing: border-box;
+	transition: background-color .15s, color .15s;
+}
+.site-inherit-btn i.layui-icon {
+	font-size: 12px;
+	line-height: 1;
+}
+.site-inherit-btn:hover:not(:disabled) {
+	background: var(--site-inherit-accent-soft);
+	color: var(--site-inherit-accent);
+	text-decoration: none;
+}
+.site-inherit-btn:disabled {
+	background: transparent;
+	color: #b8c0cc;
+	cursor: not-allowed;
+}
+/* 规则引擎等按模块切换区域的来源说明条 */
+.site-scope-bar {
+	display: flex;
+	align-items: center;
+	gap: 6px 8px;
+	flex-wrap: wrap;
+	margin: 10px 0 0;
+	padding: 6px 10px;
+	border: 1px solid #e8ecf3;
+	border-radius: 6px;
+	background: #fafbfd;
+	font-size: 12px;
+	color: #7a8597;
+}
+.site-scope-bar .site-scope-label {
+	color: #7a8597;
+	white-space: nowrap;
+}
+.site-scope-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+.site-scope-bar .site-title-divider {
+	margin: 0 2px;
+}

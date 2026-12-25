@@ -6,6 +6,7 @@
 		<title>ACL</title>
 		<link href="../../component/pear/css/pear.css" rel="stylesheet">
 		<link href="../../css/duration-preset.css" rel="stylesheet">
+		<link href="../../css/site-inherit.css" rel="stylesheet">
 		<style>
 			/* 时长预设下拉位于弹窗下部，向上弹出并限高，避免展开时撑出页面滚动条 */
 			#id-ipBlockExpireBox .layui-form-select dl {top: auto; bottom: 41px; max-height: 210px;}
@@ -37,7 +38,14 @@
 		<div class="layui-row layui-col-space10">
 			<div class="layui-col-md12">
 				<div class="layui-card">
-					<div class="layui-card-header">ACL访问控制设置</div>
+					<div class="layui-card-header site-card-header">
+						<div class="site-title-group">
+							<span class="site-card-title">ACL访问控制设置</span>
+							<span class="site-title-divider" id="acl-scope-divider" style="display:none;"></span>
+							<span class="site-scope-tag" id="acl-scope-tag" style="display:none;">跟随全局</span>
+							<button type="button" class="site-inherit-btn" id="acl-restore-btn" style="display:none;" title="删除站点独立配置与规则，恢复跟随全局设置"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
+						</div>
+					</div>
 					<div class="layui-card-body">
 						<div class="layui-row layui-col-space10">
 							<div class="layui-col-md12">
@@ -183,6 +191,7 @@
 		<script src="../../js/duration-preset.js"></script>
 		<script src="../../js/validator.js"></script>
 		<script src="../../js/site.js"></script>
+		<script src="../../js/site-inherit.js"></script>
 		<script>
 			window.siteRuleLocked = false;
 			layui.use(['form','table','util','jquery','popup'], function() {
@@ -193,13 +202,53 @@
 				var layer = layui.layer;
 				var $ = layui.$;
 
+				var configInherited = true;
+				var rulesInherited = true;
+				var configLocked = false;
+				var configSeq = 0;
+				var tableSiteId = null;
+
+				function renderScope() {
+					var siteId = String($('#site').val());
+					var siteView = SiteInherit.isSite(siteId);
+					var inherited = configInherited && rulesInherited;
+					var tips = {};
+					if (inherited) {
+						tips.inheritedTip = '当前站点跟随全局设置，修改开关或规则后将创建站点独立配置，不再随全局设置变化';
+					} else {
+						var parts = [];
+						if (!configInherited) parts.push('配置');
+						if (!rulesInherited) parts.push('规则');
+						tips.independentTip = '当前站点的' + parts.join('与') + '为独立配置，不受全局设置影响';
+					}
+					$('#acl-scope-divider').toggle(siteView);
+					SiteInherit.applyScope({tag: '#acl-scope-tag', restore: '#acl-restore-btn'}, siteId, inherited, configLocked, tips);
+				}
+
+				function applyScopeData(inherited) {
+					if (inherited && typeof inherited === 'object') {
+						if (typeof inherited.config === 'boolean') configInherited = inherited.config;
+						if (typeof inherited.rules === 'boolean') rulesInherited = inherited.rules;
+					}
+					renderScope();
+				}
+
+				function applyRuleScope(res) {
+					if (res && typeof res.inherited === 'boolean') {
+						rulesInherited = res.inherited;
+						renderScope();
+					}
+				}
+
 				// 全局 WAF 关闭时禁用站点级开关，避免改了配置却不生效
 				function applySiteLock(globalWafOff) {
 					var locked = !!globalWafOff && $('#site').val() !== '0';
 					$('#globalWafTip').toggle(locked);
 					$('#id-acl-state').prop('disabled', locked);
 					window.siteRuleLocked = locked;
+					configLocked = locked;
 					form.render(null, 'filter-form-acl');
+					renderScope();
 				}
 
 				// 切换域名
@@ -208,16 +257,51 @@
 				});
 
 				function getSiteConfig() {
-					$.get('/acl/config/get', {siteId : $('#site').val()}, function(res) {
+					var siteId = String($('#site').val());
+					var seq = ++configSeq;
+					configInherited = true;
+					rulesInherited = true;
+					configLocked = false;
+					renderScope();
+					$.get('/acl/config/get', {siteId : siteId}, function(res) {
+						if (seq !== configSeq || String($('#site').val()) !== siteId) {
+							return;
+						}
 						if (res && res.data) {
 							var acl = JSON.parse(res.data);
 							$('#id-acl-state').prop('checked', acl.state == 'on' ? true : false);
 
 							applySiteLock(res.globalWafOff);
+							applyScopeData(res.inherited);
 							reloadTableData();
 						}
 					}, "json");
 				}
+
+				$('#acl-restore-btn').on('click', function() {
+					var siteId = String($('#site').val());
+					if (!SiteInherit.isSite(siteId) || configLocked) {
+						return;
+					}
+					SiteInherit.confirmRestore('恢复后将删除该站点独立的 ACL 配置与规则，改用全局设置。', function() {
+						if (String($('#site').val()) !== siteId) {
+							return;
+						}
+						var $btn = $('#acl-restore-btn').prop('disabled', true);
+						$.post('/acl/restore', {siteId: siteId}, function(res) {
+							$btn.prop('disabled', false);
+							if (res && res.code == 200) {
+								popup.success('已恢复跟随全局');
+								getSiteConfig();
+							} else {
+								popup.failure((res && res.msg) || '恢复失败');
+							}
+						}, 'json').fail(function() {
+							$btn.prop('disabled', false);
+							popup.failure('请求失败，请重试');
+						});
+					});
+				});
 
 				$(function() {
 					loadSiteOptions($('#site'), function() {
@@ -236,13 +320,14 @@
 				});
 
 				function reloadTableData() {
+					tableSiteId = String($('#site').val());
 					table.reloadData('id-table-rules', {
 						url: '/acl/rule/list',
 						page: {
 							curr: 1
 						},
 						where: {
-							siteId: $('#site').val()
+							siteId: tableSiteId
 						}
 					});
 				}
@@ -292,6 +377,11 @@
 					page: true, // 是否显示分页
 					limits: [5, 10, 15, 20, 25, 30],
 					limit: 10, // 每页默认显示的数量
+					done: function(res) {
+						if (res && String(tableSiteId) === String($('#site').val())) {
+							applyRuleScope(res);
+						}
+					}
 				});
 
 				function listIPGroups() {
@@ -420,21 +510,33 @@
 
 						openLayer('编辑规则');
 					} else if(obj.event === 'remove') {
-						layer.confirm('确定删除该规则吗？', {
+						var siteId = String($('#site').val());
+						var fork = rulesInherited && SiteInherit.isSite(siteId);
+						var message = fork
+							? '当前站点跟随全局规则，删除后将创建站点独立规则（复制全局规则后删除该条），不影响全局规则。确定删除该规则吗？'
+							: '确定删除该规则吗？';
+						layer.confirm(message, {
 							icon: 3,
 							title: '提示'
 						},
 						function(index) {
-							var param = {siteId : $('#site').val()};
+							if (String($('#site').val()) !== siteId) {
+								layer.close(index);
+								return;
+							}
+							var param = {siteId : siteId};
 							param.ruleId = data.id;
 							$.post('/acl/rule/remove', param, function(res) {
 								if (res && res.code == 200) {
-									obj.del(); // 删除对应行（tr）的 DOM 结构，并更新缓存
-									table.reloadData('id-table-rules');
+									if (String($('#site').val()) === siteId) {
+										obj.del(); // 删除对应行（tr）的 DOM 结构，并更新缓存
+										applyRuleScope(res);
+										table.reloadData('id-table-rules');
+									}
 									layer.close(index);
 									return true;
 								} else {
-									popup.failure(res.msg);
+									popup.failure((res && res.msg) || '操作失败');
 									return false;
 								}
 							}, "json");
@@ -585,58 +687,110 @@
 					});
 					field.conditions = conditions;
 
-					var param = {siteId : $('#site').val()};
-					param.rule = JSON.stringify(field);
-
-					setRuleSaving(true);
-
-					$.post('/acl/rule/save', param, function(data) {
-						setRuleSaving(false);
-						if (data && data.code == 200) {
-							table.reloadData('id-table-rules');
-							layer.closeLast('page');
-							popup.success("已保存");
-							return true;
-						} else {
-							popup.failure(data.msg);
-							return false;
+					var siteId = String($('#site').val());
+					SiteInherit.confirmFork(rulesInherited && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							return;
 						}
-					}, "json").fail(function() {
-						setRuleSaving(false);
-						popup.failure('请求失败，请重试');
+						var param = {siteId : siteId};
+						param.rule = JSON.stringify(field);
+
+						setRuleSaving(true);
+
+						$.post('/acl/rule/save', param, function(data) {
+							setRuleSaving(false);
+							if (data && data.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyRuleScope(data);
+									table.reloadData('id-table-rules');
+								}
+								layer.closeLast('page');
+								popup.success("已保存");
+								return true;
+							} else {
+								popup.failure((data && data.msg) || '保存失败');
+								return false;
+							}
+						}, "json").fail(function() {
+							setRuleSaving(false);
+							popup.failure('请求失败，请重试');
+						});
+					}, null, {
+						message: '当前站点跟随全局规则，保存后将创建站点独立规则（复制全局规则后修改），不影响全局规则。',
+						title: '创建站点独立规则',
+						okText: '继续保存'
 					});
 
 					return false; // 阻止默认 form 跳转
 				});
 
 				form.on('switch(filter-rule-state)', function(obj) {
-					var state = this.checked ? 'on' : 'off';
-					var param = {siteId : $('#site').val()};
-					param.ruleId = this.value;
-					param.state = this.checked ? 'on' : 'off';
-
-					$.post('/acl/rule/state/update', param, function(data) {
-						if (data && data.code == 200) {
-							table.reloadData('id-table-rules');
-							return true;
-						} else {
-							popup.failure(data.msg);
-							return false;
+					var elem = this;
+					var checked = this.checked;
+					var siteId = String($('#site').val());
+					function revert() {
+						$(elem).prop('checked', !checked);
+						form.render('checkbox');
+					}
+					SiteInherit.confirmFork(rulesInherited && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							revert();
+							return;
 						}
-					}, "json");
+						var param = {siteId : siteId, ruleId: elem.value, state: checked ? 'on' : 'off'};
+						$.post('/acl/rule/state/update', param, function(data) {
+							if (data && data.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyRuleScope(data);
+									table.reloadData('id-table-rules');
+								}
+								return true;
+							} else {
+								revert();
+								popup.failure((data && data.msg) || '操作失败');
+								return false;
+							}
+						}, "json").fail(function() {
+							revert();
+							popup.failure('请求失败，请重试');
+						});
+					}, revert, {
+						message: '当前站点跟随全局规则，切换规则状态后将创建站点独立规则（复制全局规则后修改），不影响全局规则。',
+						title: '创建站点独立规则',
+						okText: '继续修改'
+					});
 				});
 
 				form.on('switch(filter-acl-module-state)', function(obj) {
-					var state = this.checked ? 'on' : 'off';
-					var param = {siteId: $('#site').val(), state : state}
-					$.post('/acl/config/state/update', param, function(data) {
-						if (data && data.code == 200) {
-							return true;
-						} else {
-							popup.failure(data.msg);
-							return false;
+					var elem = this;
+					var checked = this.checked;
+					var siteId = String($('#site').val());
+					function revert() {
+						$(elem).prop('checked', !checked);
+						form.render('checkbox', 'filter-form-acl');
+					}
+					SiteInherit.confirmFork(configInherited && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							revert();
+							return;
 						}
-					}, "json");
+						var param = {siteId: siteId, state : checked ? 'on' : 'off'};
+						$.post('/acl/config/state/update', param, function(data) {
+							if (data && data.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyScopeData(data.inherited);
+								}
+								return true;
+							} else {
+								revert();
+								popup.failure((data && data.msg) || '操作失败');
+								return false;
+							}
+						}, "json").fail(function() {
+							revert();
+							popup.failure('请求失败，请重试');
+						});
+					}, revert);
 				});
 
 				$(function() {

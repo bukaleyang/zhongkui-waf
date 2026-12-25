@@ -5,6 +5,7 @@
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
 		<title>网站防护</title>
 		<link href="../../component/pear/css/pear.css" rel="stylesheet">
+		<link href="../../css/site-inherit.css" rel="stylesheet">
 		<style>
 		    .layui-table-tool-temp {padding-right: 0px;}
 
@@ -43,7 +44,14 @@
 			<div class="layui-row layui-col-space10">
 				<div class="layui-col-md12">
 					<div class="layui-card">
-						<div class="layui-card-header">防护设置</div>
+						<div class="layui-card-header site-card-header">
+							<div class="site-title-group">
+								<span class="site-card-title">防护设置</span>
+								<span class="site-title-divider" id="waf-scope-divider" style="display:none;"></span>
+								<span class="site-scope-tag" id="waf-scope-tag" style="display:none;">跟随全局</span>
+								<button type="button" class="site-inherit-btn" id="waf-restore-btn" style="display:none;" title="删除站点独立防护设置，恢复跟随全局设置"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
+							</div>
+						</div>
 						<div class="layui-card-body layui-row">
 							<div class="layui-col-md2">
 								<span class="layui-inline" style="padding-top: 8px; padding-right: 5px;">WAF状态</span>
@@ -111,9 +119,42 @@
 											</div>
 										</div>
 
+										<div class="site-scope-bar" id="common-scope-bar" style="display:none;">
+											<span class="site-scope-group">
+												<span class="site-scope-label">模块开关</span>
+												<span class="site-scope-tag" id="module-scope-tag">跟随全局</span>
+												<button type="button" class="site-inherit-btn js-scope-restore" id="module-restore-btn" data-scope="config" style="display:none;"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
+											</span>
+											<span class="site-title-divider"></span>
+											<span class="site-scope-group">
+												<span class="site-scope-label">规则</span>
+												<span class="site-scope-tag" id="rules-scope-tag">跟随全局</span>
+												<button type="button" class="site-inherit-btn js-scope-restore" id="rules-restore-btn" data-scope="rules" style="display:none;"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
+											</span>
+											<span class="site-title-divider" id="filecontent-scope-divider" style="display:none;"></span>
+											<span class="site-scope-group" id="filecontent-scope-group" style="display:none;">
+												<span class="site-scope-label">上传文件深度检测</span>
+												<span class="site-scope-tag" id="filecontent-scope-tag">跟随全局</span>
+												<button type="button" class="site-inherit-btn js-scope-restore" id="filecontent-restore-btn" data-scope="config" data-unit="fileContentCheck" style="display:none;"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
+											</span>
+										</div>
+
 										<table id="id-table-rules" lay-filter="filter-table-rules"></table>
 									</div>
 									<div class="layui-tab-item layui-form" id="id-rules-sqlixss">
+										<div class="site-scope-bar" id="sqlixss-scope-bar" style="display:none; margin: 0 0 12px;">
+											<span class="site-scope-group">
+												<span class="site-scope-label">XSS攻击检测</span>
+												<span class="site-scope-tag" id="xss-scope-tag">跟随全局</span>
+												<button type="button" class="site-inherit-btn js-scope-restore" id="xss-restore-btn" data-scope="config" data-unit="xss" style="display:none;"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
+											</span>
+											<span class="site-title-divider"></span>
+											<span class="site-scope-group">
+												<span class="site-scope-label">SQL注入检测</span>
+												<span class="site-scope-tag" id="sqli-scope-tag">跟随全局</span>
+												<button type="button" class="site-inherit-btn js-scope-restore" id="sqli-restore-btn" data-scope="config" data-unit="sqli" style="display:none;"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
+											</span>
+										</div>
 										<div class="layui-row layui-col-space10">
 											<div class="layui-col-md2">
 												<span class="layui-inline" style="padding-top: 8px; padding-right: 5px;">XSS攻击检测</span>
@@ -206,6 +247,7 @@
 		<script src="../../js/attackType.js"></script>
 		<script src="../../js/severityLevel.js"></script>
 		<script src="../../js/site.js"></script>
+		<script src="../../js/site-inherit.js"></script>
 		<script>
 			var config = {};
 			window.siteRuleLocked = false;
@@ -250,6 +292,97 @@
 					cols: defaultCols
 				}));
 
+				var configLocked = false;
+				var configSeq = 0;
+				var loadedSiteId = null;
+				var scopeInherited = {};
+				var ruleInherited = true;
+				var tableSiteId = null;
+				var tableModuleId = null;
+				var wafModeSaved = 'protection';
+
+				var UNIT_LABELS = {
+					waf: '防护设置',
+					blackUrl: 'URL检测',
+					args: '参数检测',
+					headers: 'Header检测',
+					cookie: 'Cookie检测',
+					post: 'Post检测',
+					httpMethod: 'HTTP方法检测',
+					fileExt: '文件上传检测',
+					sqli: 'SQL注入检测',
+					xss: 'XSS攻击检测',
+					fileContentCheck: '上传文件深度检测',
+					whiteUrl: 'URL白名单'
+				};
+
+				function currentModuleId() {
+					return $('#id-tab-rules li.layui-this').attr('module-id');
+				}
+
+				function isUnitInherited(unit) {
+					return scopeInherited[unit] !== false;
+				}
+
+				function renderScopes(moduleIdOverride) {
+					var siteId = String($('#site').val());
+					var siteView = SiteInherit.isSite(siteId);
+					var wafTips = {};
+					if (!siteView) {
+						$('#waf-scope-divider').hide();
+						$('#common-scope-bar, #sqlixss-scope-bar').hide();
+						SiteInherit.applyScope({tag: '#waf-scope-tag', restore: '#waf-restore-btn'}, siteId, true, configLocked, wafTips);
+						return;
+					}
+
+					var wafInherited = isUnitInherited('waf');
+					if (wafInherited) {
+						wafTips.inheritedTip = '当前站点跟随全局设置，修改 WAF 状态或工作模式后将创建站点独立配置，不再随全局设置变化';
+					} else {
+						wafTips.independentTip = '当前站点的防护设置为独立配置，不受全局设置影响';
+					}
+					$('#waf-scope-divider').show();
+					SiteInherit.applyScope({tag: '#waf-scope-tag', restore: '#waf-restore-btn'}, siteId, wafInherited, configLocked, wafTips);
+
+					var moduleId = moduleIdOverride || currentModuleId();
+					if (moduleId === 'sqlixss') {
+						$('#common-scope-bar').hide();
+						$('#sqlixss-scope-bar').show();
+						SiteInherit.applyScope({tag: '#xss-scope-tag', restore: '#xss-restore-btn'}, siteId, isUnitInherited('xss'), configLocked);
+						SiteInherit.applyScope({tag: '#sqli-scope-tag', restore: '#sqli-restore-btn'}, siteId, isUnitInherited('sqli'), configLocked);
+						return;
+					}
+
+					$('#sqlixss-scope-bar').hide();
+					$('#common-scope-bar').show();
+					SiteInherit.applyScope({tag: '#module-scope-tag', restore: '#module-restore-btn'}, siteId, isUnitInherited(moduleId), configLocked);
+					SiteInherit.applyScope({tag: '#rules-scope-tag', restore: '#rules-restore-btn'}, siteId, ruleInherited, configLocked);
+					var showFileContent = moduleId === 'post';
+					$('#filecontent-scope-divider, #filecontent-scope-group').toggle(showFileContent);
+					if (showFileContent) {
+						SiteInherit.applyScope({tag: '#filecontent-scope-tag', restore: '#filecontent-restore-btn'}, siteId, isUnitInherited('fileContentCheck'), configLocked);
+					}
+				}
+
+				// 配置接口返回扁平的对象形式 source/inherited（按顶层配置单元），规则接口返回单个布尔值
+				function applyConfigScope(res) {
+					if (res && res.inherited && typeof res.inherited === 'object') {
+						for (var key in res.inherited) {
+							if (Object.prototype.hasOwnProperty.call(res.inherited, key) && typeof res.inherited[key] === 'boolean') {
+								scopeInherited[key] = res.inherited[key];
+							}
+						}
+					}
+					renderScopes();
+				}
+
+				function applyRuleScope(res, moduleId) {
+					if (res && typeof res.inherited === 'boolean' && (!moduleId || moduleId === currentModuleId())) {
+						ruleInherited = res.inherited;
+						renderScopes();
+					}
+				}
+
 				// 全局 WAF 关闭时禁用站点级开关，避免改了配置却不生效
 				function applySiteLock(globalWafOff) {
 					var locked = !!globalWafOff && $('#site').val() !== '0';
@@ -257,8 +390,10 @@
 					$('#id-waf-state, #id-waf-mode, .js-module-state, #id-file-content-state, #id-module-sqli-state, #id-module-xss-state')
 						.prop('disabled', locked);
 					window.siteRuleLocked = locked;
+					configLocked = locked;
 					form.render();
 					bindSiteSearch($('#site'));
+					renderScopes();
 				}
 
 				// 切换域名
@@ -266,108 +401,199 @@
 					getSiteConfig();
 				});
 
-				function updateConfig(param) {
-					param.siteId = $('#site').val();
+				function updateConfig(param, siteId, onFail) {
+					param.siteId = siteId;
 					$.post('/defense/config/update', param, function(data) {
+						if (String($('#site').val()) !== siteId) {
+							return;
+						}
 						if (data && data.code == 200) {
+							applyConfigScope(data);
 							// 全局开关刚变更时刷新锁定状态，避免控件停留在旧状态
 							getSiteConfig();
 							return true;
 						} else {
-							popup.failure(data.msg);
+							if (onFail) onFail();
+							popup.failure((data && data.msg) || '操作失败，请稍后重试');
 							return false;
 						}
-					}, "json");
+					}, "json").fail(function() {
+						if (String($('#site').val()) === siteId) {
+							if (onFail) onFail();
+							popup.failure('请求失败，请重试');
+						}
+					});
 				}
 
 				function reloadTableData() {
-					var moduleId = $('#id-tab-rules li.layui-this').attr('module-id');
+					var moduleId = currentModuleId();
 					if (moduleId == 'sqlixss') {
 						return;
 					}
 
+					tableSiteId = String($('#site').val());
+					tableModuleId = moduleId;
 					table.reload('id-table-rules', {
 						url: '/defense/rule/list',
 						page: {
 							curr: 1
 						},
 						where: {
-							siteId: $('#site').val(),
-							moduleId: moduleId
+							siteId: tableSiteId,
+							moduleId: tableModuleId
+						},
+						done: function(res) {
+							if (res && String(tableSiteId) === String($('#site').val()) && tableModuleId === currentModuleId()) {
+								applyRuleScope(res, tableModuleId);
+							}
 						}
 					});
 				}
 
-				// waf状态：关闭前二次确认，取消时恢复开关
+				// waf状态：关闭前二次确认，取消时恢复开关；跟随全局时先确认创建站点独立配置
 				form.on('switch(filter-waf-state)', function(data) {
-					var $elem = $(data.elem);
-
-					if (this.checked) {
-						updateConfig({state: 'on'});
-						return;
+					var elem = this;
+					var checked = this.checked;
+					var siteId = String($('#site').val());
+					function revert() {
+						$(elem).prop('checked', !checked);
+						form.render('checkbox', 'filter-form-config');
 					}
 
-					var confirmed = false;
-					layer.confirm('关闭后网站将失去防护，确定关闭吗？', {
-						icon: 3,
-						title: '提示',
-						// 关闭按钮、取消、Esc 都走这里，避免开关停在 OFF
-						end: function() {
-							if (!confirmed) {
-								$elem.prop('checked', true);
-								form.render('checkbox', 'filter-form-config');
-							}
+					SiteInherit.confirmFork(isUnitInherited('waf') && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							revert();
+							return;
 						}
-					}, function(index) {
-						confirmed = true;
-						layer.close(index);
-						updateConfig({state: 'off'});
+						if (checked) {
+							updateConfig({state: 'on'}, siteId, revert);
+							return;
+						}
+
+						var confirmed = false;
+						layer.confirm('关闭后网站将失去防护，确定关闭吗？', {
+							icon: 3,
+							title: '提示',
+							// 关闭按钮、取消、Esc 都走这里，避免开关停在 OFF
+							end: function() {
+								if (!confirmed) {
+									revert();
+								}
+							}
+						}, function(index) {
+							confirmed = true;
+							layer.close(index);
+							if (String($('#site').val()) !== siteId) {
+								revert();
+								return;
+							}
+							updateConfig({state: 'off'}, siteId, revert);
+						});
+					}, revert, {
+						message: '当前站点跟随全局设置，修改 WAF 状态后将创建站点独立配置（仅对当前站点生效），不再随全局设置变化。',
+						title: '创建站点独立配置',
+						okText: '继续修改'
 					});
 				});
 
 				// 工作模式
 				form.on('select(filter-waf-mode)', function(data) {
-					$('#id-waf-mode-desc').text($("#id-waf-mode option:selected").attr('description'));
+					var siteId = String($('#site').val());
+					var prevMode = wafModeSaved;
+					function renderModeDesc() {
+						$('#id-waf-mode-desc').text($("#id-waf-mode option:selected").attr('description'));
+					}
+					function revert() {
+						$('#id-waf-mode').val(prevMode);
+						form.render('select', 'filter-form-config');
+						renderModeDesc();
+					}
 
-					updateConfig({mode: data.value});
+					SiteInherit.confirmFork(isUnitInherited('waf') && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							revert();
+							return;
+						}
+						renderModeDesc();
+						updateConfig({mode: data.value}, siteId, revert);
+					}, revert, {
+						message: '当前站点跟随全局设置，修改工作模式后将创建站点独立配置（仅对当前站点生效），不再随全局设置变化。',
+						title: '创建站点独立配置',
+						okText: '继续修改'
+					});
 				});
 
-				// 状态
+				// 状态：规则开关与模块/配置开关共用，按是否存在 rule-id 区分
 				form.on('switch(filter-rule-state)', function(obj) {
-					var id = this.value;
-					var name = this.name;
-					var state = this.checked ? 'on' : 'off';
+					var elem = this;
+					var checked = this.checked;
+					var state = checked ? 'on' : 'off';
 					var ruleId = $(this).attr('rule-id');
-
-					var moduleId = $(this).attr('module-id');
-					if (!moduleId) {
-						moduleId = $('#id-tab-rules li.layui-this').attr('module-id');
-					}
-
-					var param = {siteId: $('#site').val(), moduleId: moduleId, state : state}
-					if (ruleId) {
-						param.ruleId = ruleId;
-					}
-
-					$.post('/defense/rule/state/update', param, function(res) {
-						if (res && res.code == 200) {
-							if (!ruleId) {
-								config[moduleId].state = state;
-							}
-							return true;
-						} else {
-							// 后端拒绝时恢复开关外观，避免与已保存状态不一致
-							obj.elem.checked = !obj.elem.checked;
-							form.render('checkbox');
-							popup.failure((res && res.msg) || '操作失败，请稍后重试');
-							return false;
-						}
-					}, "json").fail(function() {
-						// 接口异常时同样恢复开关，避免刷新后才看到状态回退
-						obj.elem.checked = !obj.elem.checked;
+					var siteId = String($('#site').val());
+					var moduleId = $(this).attr('module-id') || currentModuleId();
+					function revert() {
+						$(elem).prop('checked', !checked);
 						form.render('checkbox');
-						popup.failure('操作失败，请稍后重试');
-					});
+					}
+
+					if (ruleId) {
+						SiteInherit.confirmFork(ruleInherited && SiteInherit.isSite(siteId) && moduleId === currentModuleId(), siteId, function() {
+							if (String($('#site').val()) !== siteId || moduleId !== currentModuleId()) {
+								revert();
+								return;
+							}
+							var param = {siteId: siteId, moduleId: moduleId, ruleId: ruleId, state: state};
+							$.post('/defense/rule/state/update', param, function(res) {
+								if (res && res.code == 200) {
+									if (String($('#site').val()) === siteId && moduleId === currentModuleId()) {
+										applyRuleScope(res, moduleId);
+									}
+									return true;
+								} else {
+									// 后端拒绝时恢复开关外观，避免与已保存状态不一致
+									revert();
+									popup.failure((res && res.msg) || '操作失败，请稍后重试');
+									return false;
+								}
+							}, "json").fail(function() {
+								// 接口异常时同样恢复开关，避免刷新后才看到状态回退
+								revert();
+								popup.failure('请求失败，请重试');
+							});
+						}, revert, {
+							message: '当前站点跟随全局规则，切换规则状态后将创建站点独立规则（复制全局规则后修改），不影响全局规则。',
+							title: '创建站点独立规则',
+							okText: '继续修改'
+						});
+						return;
+					}
+
+					// 模块开关：顶层配置单元跟随/站点独立
+					SiteInherit.confirmFork(isUnitInherited(moduleId) && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							revert();
+							return;
+						}
+						var param = {siteId: siteId, moduleId: moduleId, state: state};
+						$.post('/defense/rule/state/update', param, function(res) {
+							if (res && res.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									if (config[moduleId]) {
+										config[moduleId].state = state;
+									}
+									applyConfigScope(res);
+								}
+								return true;
+							} else {
+								revert();
+								popup.failure((res && res.msg) || '操作失败，请稍后重试');
+								return false;
+							}
+						}, "json").fail(function() {
+							revert();
+							popup.failure('请求失败，请重试');
+						});
+					}, revert);
 				});
 
 				function openLayer(title) {
@@ -441,27 +667,40 @@
 						field.attackType = 'unsafe_method';
 					}
 
-					var param = {};
-					param.siteId = $('#site').val();
-					param.moduleId = moduleId;
-					param.rule = JSON.stringify(field);
-					
-					setRuleSaving(true);
-
-					$.post('/defense/rule/save',  param, function(res) {
-						setRuleSaving(false);
-						if (res && res.code == 200) {
-							reloadTableData();
-							layer.closeLast('page');
-							popup.success("已保存");
-							return true;
-						} else {
-							popup.failure(res.msg);
-							return false;
+					var siteId = String($('#site').val());
+					SiteInherit.confirmFork(ruleInherited && SiteInherit.isSite(siteId) && moduleId === currentModuleId(), siteId, function() {
+						if (String($('#site').val()) !== siteId || moduleId !== currentModuleId()) {
+							return;
 						}
-					}, "json").fail(function() {
-						setRuleSaving(false);
-						popup.failure('请求失败，请重试');
+						var param = {};
+						param.siteId = siteId;
+						param.moduleId = moduleId;
+						param.rule = JSON.stringify(field);
+
+						setRuleSaving(true);
+
+						$.post('/defense/rule/save',  param, function(res) {
+							setRuleSaving(false);
+							if (res && res.code == 200) {
+								if (String($('#site').val()) === siteId && moduleId === currentModuleId()) {
+									applyRuleScope(res, moduleId);
+									reloadTableData();
+								}
+								layer.closeLast('page');
+								popup.success("已保存");
+								return true;
+							} else {
+								popup.failure((res && res.msg) || '保存失败');
+								return false;
+							}
+						}, "json").fail(function() {
+							setRuleSaving(false);
+							popup.failure('请求失败，请重试');
+						});
+					}, null, {
+						message: '当前站点跟随全局规则，保存后将创建站点独立规则（复制全局规则后修改），不影响全局规则。',
+						title: '创建站点独立规则',
+						okText: '继续保存'
 					});
 
 					return false; // 阻止默认 form 跳转
@@ -477,20 +716,33 @@
 						data.state = state;
 						form.val('filter-form-rule', data);
 					} else if(obj.event === 'remove') {
-						layer.confirm('确定删除该规则吗？', {
+						var siteId = String($('#site').val());
+						var moduleId = currentModuleId();
+						var fork = ruleInherited && SiteInherit.isSite(siteId);
+						var message = fork
+							? '当前站点跟随全局规则，删除后将创建站点独立规则（复制全局规则后删除该条），不影响全局规则。确定删除该规则吗？'
+							: '确定删除该规则吗？';
+						layer.confirm(message, {
 							icon: 3,
 							title: '提示'
 						},
 						function(index) {
+							if (String($('#site').val()) !== siteId || currentModuleId() !== moduleId) {
+								layer.close(index);
+								return;
+							}
 							var param = {};
-							param.siteId = $('#site').val();
-							param.moduleId = $('#id-tab-rules li.layui-this').attr('module-id');
+							param.siteId = siteId;
+							param.moduleId = moduleId;
 							param.ruleId = data.id;
 
 							$.post('/defense/rule/remove',  param, function(res) {
 								if (res && res.code == 200) {
-									obj.del();
-									reloadTableData();
+									if (String($('#site').val()) === siteId && currentModuleId() === moduleId) {
+										obj.del();
+										applyRuleScope(res, moduleId);
+										reloadTableData();
+									}
 									layer.close(index);
 									return true;
 								} else {
@@ -531,8 +783,6 @@
 				});
 
 				element.on('tab(filter-tab-rules)', function(data) {
-					var id = $(this).attr('lay-id');
-					var currentTabId = $(this).attr('lay-id');
 					var moduleId = $(this).attr('module-id');
 
 					// 白名单模块没有“处置动作”可选，统一为 allow
@@ -540,17 +790,18 @@
 
 					$('#id-tab-rules').find(".layui-tab-item").removeClass('layui-show');
 					$('.js-file-content').addClass('layui-hide');
+					ruleInherited = true;
 					if (moduleId == 'sqlixss') {
-						$('#id-module-sqli-state').prop('checked', config['sqli'].state == 'on' ? true : false);
-						$('#id-module-xss-state').prop('checked', config['xss'].state == 'on' ? true : false);
+						$('#id-module-sqli-state').prop('checked', config['sqli'] && config['sqli'].state == 'on' ? true : false);
+						$('#id-module-xss-state').prop('checked', config['xss'] && config['xss'].state == 'on' ? true : false);
 						$("#id-rules-sqlixss").addClass('layui-show');
 						form.render('checkbox', 'filter-form-sites');
 					} else {
 						if (moduleId == 'post') {
 							$('.js-file-content').removeClass('layui-hide').addClass('layui-show');
-							$('.js-file-content-state').prop('checked', config['fileContentCheck'].state == 'on' ? true : false);
+							$('.js-file-content-state').prop('checked', config['fileContentCheck'] && config['fileContentCheck'].state == 'on' ? true : false);
 						}
-						$('.js-module-state').prop('checked', config[moduleId].state == 'on' ? true : false);
+						$('.js-module-state').prop('checked', config[moduleId] && config[moduleId].state == 'on' ? true : false);
 
 						// 工具栏与表格分离，切换模块时主动重渲染开关外观
 						form.render('checkbox');
@@ -564,31 +815,118 @@
 					}
 					var moduleDesc = $(this).attr('description');
 					$('.js-module-description').text(moduleDesc ? moduleDesc : '');
+					renderScopes(moduleId);
+				});
+
+				// 恢复跟随全局：scope=config 删除顶层配置单元，scope=rules 删除模块规则文件
+				$('.js-scope-restore').on('click', function() {
+					var $btn = $(this);
+					var siteId = String($('#site').val());
+					if (!SiteInherit.isSite(siteId) || configLocked) {
+						return;
+					}
+					var scope = $btn.attr('data-scope') || 'config';
+					var unit = $btn.attr('data-unit') || currentModuleId();
+					var label = UNIT_LABELS[unit] || unit;
+					var message = scope === 'rules'
+						? '恢复后将删除该站点独立的「' + label + '」规则，改用全局规则。'
+						: '恢复后将删除该站点独立的「' + label + '」配置，改用全局设置。';
+
+					SiteInherit.confirmRestore(message, function() {
+						if (String($('#site').val()) !== siteId) {
+							return;
+						}
+						$btn.prop('disabled', true);
+						$.post('/defense/restore', {siteId: siteId, moduleId: unit, scope: scope}, function(res) {
+							if (res && res.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									if (scope === 'rules') {
+										ruleInherited = true;
+									}
+									applyConfigScope(res);
+									popup.success('已恢复跟随全局');
+									getSiteConfig();
+								}
+								return true;
+							} else {
+								$btn.prop('disabled', false);
+								popup.failure((res && res.msg) || '恢复失败');
+								return false;
+							}
+						}, 'json').fail(function() {
+							$btn.prop('disabled', false);
+							popup.failure('请求失败，请重试');
+						});
+					});
+				});
+
+				$('#waf-restore-btn').on('click', function() {
+					var siteId = String($('#site').val());
+					if (!SiteInherit.isSite(siteId) || configLocked) {
+						return;
+					}
+					SiteInherit.confirmRestore('恢复后将删除该站点独立的「防护设置」配置，改用全局设置。', function() {
+						if (String($('#site').val()) !== siteId) {
+							return;
+						}
+						var $btn = $('#waf-restore-btn').prop('disabled', true);
+						$.post('/defense/restore', {siteId: siteId, moduleId: 'waf', scope: 'config'}, function(res) {
+							if (res && res.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyConfigScope(res);
+									popup.success('已恢复跟随全局');
+									getSiteConfig();
+								}
+								return true;
+							} else {
+								$btn.prop('disabled', false);
+								popup.failure((res && res.msg) || '恢复失败');
+								return false;
+							}
+						}, 'json').fail(function() {
+							$btn.prop('disabled', false);
+							popup.failure('请求失败，请重试');
+						});
+					});
 				});
 
 				function getSiteConfig() {
-					$.get('/defense/config/get', {siteId : $('#site').val()}, function(res) {
+					var siteId = String($('#site').val());
+					var seq = ++configSeq;
+					if (loadedSiteId !== siteId) {
+						loadedSiteId = siteId;
+						scopeInherited = {};
+						ruleInherited = true;
+					}
+					configLocked = false;
+					renderScopes();
+					$.get('/defense/config/get', {siteId : siteId}, function(res) {
+						if (seq !== configSeq || String($('#site').val()) !== siteId) {
+							return;
+						}
 						if (res && res.data) {
 							config = JSON.parse(res.data);
 
-							var waf = config.waf;
+							var waf = config.waf || {state: 'off', mode: 'protection'};
 							$('#id-waf-state').prop('checked', waf.state == 'on' ? true : false);
-							$('#id-waf-mode').val(waf.mode);
+							wafModeSaved = waf.mode || 'protection';
+							$('#id-waf-mode').val(wafModeSaved);
 							$('#id-waf-mode-desc').text($("#id-waf-mode option:selected").attr('description'));
 
-							var moduleId = $('#id-tab-rules li.layui-this').attr('module-id');
+							var moduleId = currentModuleId();
 							if (config[moduleId]) {
 								$('.js-module-state').prop('checked', config[moduleId].state == 'on' ? true : false);
 							}
-						$('.js-file-content-state').prop('checked', config['fileContentCheck'].state == 'on' ? true : false);
-						$('#id-module-sqli-state').prop('checked', config['sqli'].state == 'on' ? true : false);
-						$('#id-module-xss-state').prop('checked', config['xss'].state == 'on' ? true : false);
+							$('.js-file-content-state').prop('checked', config['fileContentCheck'] && config['fileContentCheck'].state == 'on' ? true : false);
+							$('#id-module-sqli-state').prop('checked', config['sqli'] && config['sqli'].state == 'on' ? true : false);
+							$('#id-module-xss-state').prop('checked', config['xss'] && config['xss'].state == 'on' ? true : false);
 
-						applySiteLock(res.globalWafOff);
-						reloadTableData();
-					}
-				}, "json");
-			}
+							applySiteLock(res.globalWafOff);
+							applyConfigScope(res);
+							reloadTableData();
+						}
+					}, "json");
+				}
 
 			$(function() {
 				loadSiteOptions($('#site'), function() {

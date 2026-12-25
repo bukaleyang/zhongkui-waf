@@ -5,20 +5,25 @@ local cjson = require "cjson"
 local config = require "config"
 local user = require "user"
 local rule_utils = require "lib.rule_utils"
+local site_settings = require "lib.site_settings"
 
 local tonumber = tonumber
-
-local get_site_config_file = config.get_site_config_file
-local get_site_module_rule_file = config.get_site_module_rule_file
-local is_global_waf_off = config.is_global_waf_off
-local update_site_config_file = config.update_site_config_file
-
-local cjson_decode = cjson.decode
 local cjson_encode = cjson.encode
 
 local _M = {}
 
 local MODULE_ID = 'cc'
+
+local function is_post_request()
+    if ngx.req.get_method and ngx.req.get_method() ~= 'POST' then
+        return false
+    end
+    return true
+end
+
+local function append_scopes(site_id, meta, response)
+    site_settings.append_module_scopes(response, site_id, meta, 'cc', MODULE_ID)
+end
 
 function _M.do_request()
     local response = {code = 200, data = {}, msg = ""}
@@ -37,50 +42,60 @@ function _M.do_request()
     if uri == "/cc/config/get" then
         local args, err = ngx.req.get_uri_args()
         if args then
-            local site_id = tostring(args['siteId'])
-            local _, content = get_site_config_file(site_id)
-            if content then
-                local config_table = cjson_decode(content)
-                local cc = config_table.cc
-                response.data = cjson_encode(cc)
-                response.globalWafOff = is_global_waf_off()
-            else
+            local site_id = args['siteId'] ~= nil and tostring(args['siteId']) or '0'
+            if not site_settings.is_valid_site_id(site_id) then
                 response.code = 500
-                response.msg = 'no config file found'
+                response.msg = 'param error'
+            else
+                local effective, meta, load_err = site_settings.get_effective(site_id)
+                if not effective then
+                    response.code = 500
+                    response.msg = load_err or '配置加载失败'
+                else
+                    local cc = type(effective.cc) == 'table' and effective.cc or { state = 'off' }
+                    response.data = cjson_encode(cc)
+                    response.globalWafOff = site_settings.is_global_waf_off()
+                    append_scopes(site_id, meta, response)
+                end
             end
         else
             response.code = 500
             response.msg = err
         end
     elseif uri == "/cc/config/state/update" then
-        -- 修改配置
+        -- 修改配置：站点仅写入 cc 顶层字段
         ngx.req.read_body()
         local args, err = ngx.req.get_post_args()
         if args then
-           local site_id = tostring(args['siteId'])
-           local state = args.state
+            local site_id = tostring(args['siteId'])
+            local state = args.state
 
-           if site_id ~= '0' and is_global_waf_off() then
-               response.code = 500
-               response.msg = '全局 WAF 已关闭，请先在「网站防护 - 全局设置」中开启 WAF'
-               ngx.say(cjson_encode(response))
-               return
-           end
-
-           local _, content = get_site_config_file(site_id)
-
-           if state and content then
-               local config_table = cjson_decode(content)
-               if config_table then
-                   config_table.cc.state = state
-                   local new_config_json = cjson_encode(config_table)
-                   update_site_config_file(site_id, new_config_json)
-                   reload = true
-               end
-           else
-               response.code = 500
-               response.msg = 'param error'
-           end
+            if not site_settings.is_valid_site_id(site_id) or (state ~= 'on' and state ~= 'off') then
+                response.code = 500
+                response.msg = 'param error'
+            elseif site_id ~= '0' and site_settings.is_global_waf_off() then
+                response.code = 500
+                response.msg = '全局 WAF 已关闭，请先在「网站防护 - 全局设置」中开启 WAF'
+            else
+                local effective, meta, load_err = site_settings.get_effective(site_id)
+                if not effective then
+                    response.code = 500
+                    response.msg = load_err or '配置加载失败'
+                else
+                    local cc_cfg = site_settings.shallow_copy(type(effective.cc) == 'table' and effective.cc or {})
+                    cc_cfg.state = state
+                    local ok, changed, write_err = site_settings.save_unit(site_id, 'cc', cc_cfg, meta)
+                    if not ok then
+                        response.code = 500
+                        response.msg = write_err
+                    else
+                        response.changed = changed
+                        reload = changed
+                        local _, latest_meta = site_settings.get_effective(site_id)
+                        append_scopes(site_id, latest_meta or meta, response)
+                    end
+                end
+            end
         else
             response.code = 500
             response.msg = err
@@ -88,14 +103,8 @@ function _M.do_request()
     elseif uri == "/cc/rule/list" then
         local args, err = ngx.req.get_uri_args()
         if args then
-            local site_id = tostring(args['siteId'])
-            if site_id then
-                local file_path = get_site_module_rule_file(site_id, MODULE_ID)
-                response = rule_utils.list_rules(file_path)
-            else
-                response.code = 500
-                response.msg = 'param error'
-            end
+            local site_id = args['siteId'] ~= nil and tostring(args['siteId']) or '0'
+            response = rule_utils.list_site_rules(site_id, MODULE_ID)
         else
             response.code = 500
             response.msg = err
@@ -106,7 +115,13 @@ function _M.do_request()
         local args, err = ngx.req.get_post_args()
         if args then
             local site_id = tostring(args['siteId'])
-            if site_id then
+            if not site_settings.is_valid_site_id(site_id) then
+                response.code = 500
+                response.msg = 'param error'
+            elseif site_id ~= '0' and site_settings.is_global_waf_off() then
+                response.code = 500
+                response.msg = '全局 WAF 已关闭，请先在「网站防护 - 全局设置」中开启 WAF'
+            else
                 local rule_new = rule_utils.get_rule_from_request()
                 if rule_new then
                     rule_new.id = tonumber(rule_new.id)
@@ -114,18 +129,17 @@ function _M.do_request()
                     rule_new.threshold = tonumber(rule_new.threshold)
                     rule_new.ipBlockExpireInSeconds = tonumber(rule_new.ipBlockExpireInSeconds)
                     rule_new.autoIpBlock = rule_new.autoIpBlock or 'off'
-                    rule_new.attackType = 'cc-' .. rule_new.countType
+                    rule_new.attackType = 'cc-' .. tostring(rule_new.countType)
                     rule_new.severityLevel = 'medium'
 
                     response = rule_utils.save_or_update_site_rule(site_id, MODULE_ID, rule_new)
-                    reload = true
+                    if response and response.code == 200 then
+                        reload = response.changed == true
+                    end
                 else
                     response.code = 500
                     response.msg = 'param error'
                 end
-            else
-                response.code = 500
-                response.msg = 'param error'
             end
         else
             response.code = 500
@@ -140,9 +154,17 @@ function _M.do_request()
             local rule_id = tonumber(args['ruleId'])
             local state = tostring(args['state'])
 
-            response = rule_utils.update_site_rule_state(site_id, MODULE_ID, rule_id, state)
-            if response and response.code == 200 then
-                reload = true
+            if not site_settings.is_valid_site_id(site_id) then
+                response.code = 500
+                response.msg = 'param error'
+            elseif site_id ~= '0' and site_settings.is_global_waf_off() then
+                response.code = 500
+                response.msg = '全局 WAF 已关闭，请先在「网站防护 - 全局设置」中开启 WAF'
+            else
+                response = rule_utils.update_site_rule_state(site_id, MODULE_ID, rule_id, state)
+                if response and response.code == 200 then
+                    reload = response.changed == true
+                end
             end
         else
             response.code = 500
@@ -156,20 +178,73 @@ function _M.do_request()
             local site_id = tostring(args['siteId'])
             local rule_id = tonumber(args['ruleId'])
 
-            response = rule_utils.delete_site_rule(site_id, MODULE_ID, rule_id)
-            if response and response.code == 200 then
-                reload = true
+            if not site_settings.is_valid_site_id(site_id) then
+                response.code = 500
+                response.msg = 'param error'
+            elseif site_id ~= '0' and site_settings.is_global_waf_off() then
+                response.code = 500
+                response.msg = '全局 WAF 已关闭，请先在「网站防护 - 全局设置」中开启 WAF'
+            else
+                response = rule_utils.delete_site_rule(site_id, MODULE_ID, rule_id)
+                if response and response.code == 200 then
+                    reload = response.changed == true
+                end
             end
         else
             response.code = 500
             response.msg = err
         end
-        reload = true
+    elseif uri == "/cc/restore" then
+        -- 删除站点 cc 配置字段与规则文件，恢复跟随全局
+        if not is_post_request() then
+            response.code = 405
+            response.msg = 'Method Not Allowed'
+            ngx.status = 405
+        else
+            ngx.req.read_body()
+            local args, err = ngx.req.get_post_args()
+            if not args then
+                response.code = 500
+                response.msg = err
+            else
+                local site_id = tostring(args['siteId'])
+                if not site_settings.is_valid_site_id(site_id) or site_id == '0' then
+                    response.code = 500
+                    response.msg = 'param error'
+                elseif site_settings.is_global_waf_off() then
+                    response.code = 500
+                    response.msg = '全局 WAF 已关闭，请先在「网站防护 - 全局设置」中开启 WAF'
+                else
+                    local effective, _, load_err = site_settings.get_effective(site_id)
+                    if not effective then
+                        response.code = 500
+                        response.msg = load_err or '配置加载失败'
+                    else
+                        local ok_rule, changed_rule, rule_err = site_settings.remove_site_rule(site_id, MODULE_ID)
+                        if not ok_rule then
+                            response.code = 500
+                            response.msg = rule_err
+                        else
+                            local ok_cfg, changed_cfg, cfg_err = site_settings.delete_config_key(site_id, 'cc')
+                            if not ok_cfg then
+                                response.code = 500
+                                response.msg = cfg_err
+                            else
+                                response.changed = changed_rule or changed_cfg
+                                reload = response.changed == true
+                                local _, latest_meta = site_settings.get_effective(site_id)
+                                append_scopes(site_id, latest_meta, response)
+                            end
+                        end
+                    end
+                end
+            end
+        end
     end
 
     ngx.say(cjson_encode(response))
 
-    -- 如果没有错误且需要重载配置文件则重载配置文件
+    -- 如果没有错误且配置实际发生变化则重载配置文件
     if (response.code == 200 or response.code == 0) and reload == true then
         config.reload_config_file()
     end

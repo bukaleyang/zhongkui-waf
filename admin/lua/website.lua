@@ -7,6 +7,7 @@ local user = require "user"
 local file = require "file_utils"
 local rule_utils = require "lib.rule_utils"
 local site_config = require "lib.site_config"
+local site_settings = require "lib.site_settings"
 local acme = require "lib.acme"
 
 local cjson_encode = cjson.encode
@@ -276,24 +277,20 @@ local function attach_site_states(data)
     end
 
     -- 全局 WAF 关闭时站点实际也是关闭的（与 config.lua 的加载逻辑一致）
-    local _, global_json = get_site_config_file('0')
-    local global_ok, global_cfg = pcall(cjson_decode, global_json or '')
-    local global_waf_off = global_ok and type(global_cfg) == 'table'
-        and type(global_cfg.waf) == 'table' and global_cfg.waf.state == 'off'
+    local global_waf_off = site_settings.is_global_waf_off()
 
-				for i = 1, #data do
-					local site = data[i]
-					if type(site) == 'table' then
-						site.globalWafOff = global_waf_off
-						local _, content = get_site_config_file(tostring(site.id))
-            local ok, cfg = pcall(cjson_decode, content or '')
-            if ok and type(cfg) == 'table' then
-                local waf = type(cfg.waf) == 'table' and cfg.waf or {}
+    for i = 1, #data do
+        local site = data[i]
+        if type(site) == 'table' then
+            site.globalWafOff = global_waf_off
+            local effective = site_settings.get_effective(tostring(site.id))
+            if type(effective) == 'table' then
+                local waf = type(effective.waf) == 'table' and effective.waf or {}
                 site.mode = waf.mode or 'protection'
                 site.wafState = (global_waf_off or waf.state == 'off') and 'off' or 'on'
-                site.botState = (type(cfg.bot) == 'table' and cfg.bot.state) or 'off'
-                site.ccState = (type(cfg.cc) == 'table' and cfg.cc.state) or 'off'
-                site.aclState = (type(cfg.acl) == 'table' and cfg.acl.state) or 'off'
+                site.botState = (type(effective.bot) == 'table' and effective.bot.state) or 'off'
+                site.ccState = (type(effective.cc) == 'table' and effective.cc.state) or 'off'
+                site.aclState = (type(effective.acl) == 'table' and effective.acl.state) or 'off'
             else
                 site.mode = 'protection'
                 site.wafState = global_waf_off and 'off' or 'on'

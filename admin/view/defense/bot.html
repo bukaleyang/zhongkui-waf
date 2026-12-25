@@ -6,6 +6,7 @@
 		<title>Bot管理</title>
 		<link href="../../component/pear/css/pear.css" rel="stylesheet">
 		<link href="../../css/duration-preset.css" rel="stylesheet">
+		<link href="../../css/site-inherit.css" rel="stylesheet">
 		<style>
 			.layui-form-select .layui-input {padding-right: 15px; cursor: pointer;}
 			.layui-tab-content {padding-bottom: 0px;}
@@ -44,7 +45,14 @@
 		<div class="layui-row layui-col-space10">
 			<div class="layui-col-md12">
 				<div class="layui-card">
-					<div class="layui-card-header">Bot管理设置</div>
+					<div class="layui-card-header site-card-header">
+						<div class="site-title-group">
+							<span class="site-card-title">Bot管理设置</span>
+							<span class="site-title-divider" id="bot-scope-divider" style="display:none;"></span>
+							<span class="site-scope-tag" id="bot-scope-tag" style="display:none;">跟随全局</span>
+							<button type="button" class="site-inherit-btn" id="bot-restore-btn" style="display:none;" title="删除站点独立 Bot 配置，恢复跟随全局设置"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
+						</div>
+					</div>
 					<div class="layui-card-body">
 						<div class="layui-row">
 							<div class="layui-col-md12">
@@ -183,7 +191,14 @@
 		<div class="layui-row layui-col-space10">
 			<div class="layui-col-md12">
 				<div class="layui-card">
-					<div class="layui-card-header">User-Agent管理</div>
+					<div class="layui-card-header site-card-header">
+						<div class="site-title-group">
+							<span class="site-card-title">User-Agent管理</span>
+							<span class="site-title-divider" id="ua-scope-divider" style="display:none;"></span>
+							<span class="site-scope-tag" id="ua-scope-tag" style="display:none;">跟随全局</span>
+							<button type="button" class="site-inherit-btn" id="ua-restore-btn" style="display:none;" title="删除站点独立 User-Agent 规则，恢复跟随全局规则"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
+						</div>
+					</div>
 					<div class="layui-card-body">
 						<table id="id-table-rules" lay-filter="filter-table-rules"></table>
 					</div>
@@ -257,6 +272,7 @@
 		<script src="../../js/action.js"></script>
 		<script src="../../js/duration-preset.js"></script>
 		<script src="../../js/site.js"></script>
+		<script src="../../js/site-inherit.js"></script>
 
 		<script>
 			window.siteRuleLocked = false;
@@ -268,6 +284,52 @@
 				var layer = layui.layer;
 				var $ = layui.$;
 
+				var configInherited = true;
+				var rulesInherited = true;
+				var configLocked = false;
+				var configSeq = 0;
+				var tableSiteId = null;
+
+				function renderScope() {
+					var siteId = String($('#site').val());
+					var siteView = SiteInherit.isSite(siteId);
+					var configTips = {};
+					var rulesTips = {};
+					if (configInherited) {
+						configTips.inheritedTip = '当前站点跟随全局 Bot 配置，修改开关或人机验证/陷阱设置后将创建站点独立配置，不再随全局设置变化';
+					} else {
+						configTips.independentTip = '当前站点使用独立 Bot 配置，不受全局设置影响';
+					}
+					if (rulesInherited) {
+						rulesTips.inheritedTip = '当前站点跟随全局 User-Agent 规则，修改后将创建站点独立规则，不再随全局设置变化';
+					} else {
+						rulesTips.independentTip = '当前站点使用独立 User-Agent 规则，不受全局设置影响';
+					}
+					$('#bot-scope-divider, #ua-scope-divider').toggle(siteView);
+					SiteInherit.applyScope({tag: '#bot-scope-tag', restore: '#bot-restore-btn'}, siteId, configInherited, configLocked, configTips);
+					SiteInherit.applyScope({tag: '#ua-scope-tag', restore: '#ua-restore-btn'}, siteId, rulesInherited, configLocked, rulesTips);
+				}
+
+				// 配置接口返回按单元分组的对象 source/inherited（config/rules），规则接口的 switch 请求返回单个布尔值
+				function applyConfigScope(res) {
+					if (res && res.inherited && typeof res.inherited === 'object') {
+						if (typeof res.inherited.config === 'boolean') {
+							configInherited = res.inherited.config;
+						}
+						if (typeof res.inherited.rules === 'boolean') {
+							rulesInherited = res.inherited.rules;
+						}
+					}
+					renderScope();
+				}
+
+				function applyRuleScope(res) {
+					if (res && typeof res.inherited === 'boolean') {
+						rulesInherited = res.inherited;
+						renderScope();
+					}
+				}
+
 				// 全局 WAF 关闭时禁用站点级开关，避免改了配置却不生效
 				function applySiteLock(globalWafOff) {
 					var locked = !!globalWafOff && $('#site').val() !== '0';
@@ -277,9 +339,13 @@
 						.add('#id-captcha-ipBlockExpireSelect, #id-captcha-ipBlockExpireInSeconds, #id-captcha-maxFailTimes, #id-captcha-expireSelect, #id-captcha-expireInSeconds, #id-captcha-autoIpBlock-state, #id-captcha-type')
 						.add('#id-trap-ipBlockExpireSelect, #id-trap-autoIpBlock-state, #id-trap-uri, #id-trap-ipBlockExpireInSeconds, #id-trap-action')
 						.prop('disabled', true);
+					$('form[lay-filter="filter-form-captcha"], form[lay-filter="filter-form-trap"]')
+						.find('button').prop('disabled', true).closest('.btn-save').hide();
 					}
 					window.siteRuleLocked = locked;
+					configLocked = locked;
 					form.render(null, 'filter-form-bot');
+					renderScope();
 				}
 
 				// 切换域名
@@ -307,11 +373,20 @@
 				}
 
 				function getSiteConfig() {
-					$.get('/bot/config/get', {siteId : $('#site').val()}, function(res) {
+					var siteId = String($('#site').val());
+					var seq = ++configSeq;
+					configInherited = true;
+					rulesInherited = true;
+					configLocked = false;
+					renderScope();
+					$.get('/bot/config/get', {siteId : siteId}, function(res) {
+						if (seq !== configSeq || String($('#site').val()) !== siteId) {
+							return;
+						}
 						if (res && res.data) {
 							var bot = JSON.parse(res.data);
-							var captcha = bot.captcha;
-							var trap = bot.trap;
+							var captcha = bot.captcha || {};
+							var trap = bot.trap || {};
 
 							$('#id-bot-state').prop('checked', bot.state == 'on');
 
@@ -333,10 +408,72 @@
 							disableItems('id-trap-state',  trap.state != 'on', true);
 
 							applySiteLock(res.globalWafOff);
+							applyConfigScope(res);
 							reloadTableData();
 						}
 					}, "json");
 				}
+
+				$('#bot-restore-btn').on('click', function() {
+					var siteId = String($('#site').val());
+					if (!SiteInherit.isSite(siteId) || configLocked) {
+						return;
+					}
+					SiteInherit.confirmRestore('恢复后将删除该站点独立的 Bot 配置（含人机验证与陷阱设置），改用全局设置。', function() {
+						if (String($('#site').val()) !== siteId) {
+							return;
+						}
+						var $btn = $('#bot-restore-btn').prop('disabled', true);
+						$.post('/bot/restore', {siteId: siteId, scope: 'config'}, function(res) {
+							if (res && res.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyConfigScope(res);
+									popup.success('已恢复跟随全局');
+									getSiteConfig();
+								}
+								return true;
+							} else {
+								$btn.prop('disabled', false);
+								popup.failure((res && res.msg) || '恢复失败');
+								return false;
+							}
+						}, 'json').fail(function() {
+							$btn.prop('disabled', false);
+							popup.failure('请求失败，请重试');
+						});
+					});
+				});
+
+				$('#ua-restore-btn').on('click', function() {
+					var siteId = String($('#site').val());
+					if (!SiteInherit.isSite(siteId) || configLocked) {
+						return;
+					}
+					SiteInherit.confirmRestore('恢复后将删除该站点独立的 User-Agent 规则，改用全局规则。', function() {
+						if (String($('#site').val()) !== siteId) {
+							return;
+						}
+						var $btn = $('#ua-restore-btn').prop('disabled', true);
+						$.post('/bot/restore', {siteId: siteId, scope: 'rules'}, function(res) {
+							if (res && res.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyRuleScope(res);
+									applyConfigScope(res);
+									popup.success('已恢复跟随全局');
+									getSiteConfig();
+								}
+								return true;
+							} else {
+								$btn.prop('disabled', false);
+								popup.failure((res && res.msg) || '恢复失败');
+								return false;
+							}
+						}, 'json').fail(function() {
+							$btn.prop('disabled', false);
+							popup.failure('请求失败，请重试');
+						});
+					});
+				});
 
 				$(function() {
 					loadSiteOptions($('#site'), function() {
@@ -374,13 +511,19 @@
 				});
 
 				function reloadTableData() {
+					tableSiteId = String($('#site').val());
 					table.reloadData('id-table-rules', {
 						url: '/bot/ua/rule/list',
 						page: {
 							curr: 1
 						},
 						where: {
-							siteId: $('#site').val()
+							siteId: tableSiteId
+						},
+						done: function(res) {
+							if (res && String(tableSiteId) === String($('#site').val())) {
+								applyRuleScope(res);
+							}
 						}
 					});
 				}
@@ -455,19 +598,34 @@
 					}
 					field.ipBlockExpireInSeconds = blockSeconds;
 
-					var param = {siteId : $('#site').val()};
-					param.trap = JSON.stringify(field);
-
-					$.post('/bot/config/trap/update', param, function(res) {
-						if (res && res.code == 200) {
-							$saveBar.hide();
-							popup.success('保存成功');
-							return true;
-						} else {
-							popup.failure(res.msg);
-							return false;
+					var siteId = String($('#site').val());
+					SiteInherit.confirmFork(configInherited && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							return;
 						}
-					}, "json");
+						var param = {siteId : siteId};
+						param.trap = JSON.stringify(field);
+
+						$.post('/bot/config/trap/update', param, function(res) {
+							if (res && res.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyConfigScope(res);
+								}
+								$saveBar.hide();
+								popup.success('保存成功');
+								return true;
+							} else {
+								popup.failure((res && res.msg) || '保存失败');
+								return false;
+							}
+						}, "json").fail(function() {
+							popup.failure('请求失败，请重试');
+						});
+					}, null, {
+						message: '当前站点跟随全局 Bot 配置，保存后将创建站点独立的 Bot 配置（含人机验证与陷阱设置），不影响全局配置。',
+						title: '创建站点独立配置',
+						okText: '继续保存'
+					});
 
 					return false;
 				});
@@ -494,19 +652,34 @@
 					}
 					field.expireInSeconds = tokenSeconds;
 
-					var param = {siteId : $('#site').val()};
-					param.captcha = JSON.stringify(field);
-
-					$.post('/bot/config/captcha/update', param, function(data) {
-						if (data && data.code == 200) {
-							$saveBar.hide();
-							popup.success('保存成功');
-							return true;
-						} else {
-							popup.failure(data.msg);
-							return false;
+					var siteId = String($('#site').val());
+					SiteInherit.confirmFork(configInherited && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							return;
 						}
-					}, "json");
+						var param = {siteId : siteId};
+						param.captcha = JSON.stringify(field);
+
+						$.post('/bot/config/captcha/update', param, function(res) {
+							if (res && res.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyConfigScope(res);
+								}
+								$saveBar.hide();
+								popup.success('保存成功');
+								return true;
+							} else {
+								popup.failure((res && res.msg) || '保存失败');
+								return false;
+							}
+						}, "json").fail(function() {
+							popup.failure('请求失败，请重试');
+						});
+					}, null, {
+						message: '当前站点跟随全局 Bot 配置，保存后将创建站点独立的 Bot 配置（含人机验证与陷阱设置），不影响全局配置。',
+						title: '创建站点独立配置',
+						okText: '继续保存'
+					});
 
 					return false;
 				});
@@ -538,59 +711,114 @@
 						return false;
 					}
 					field.ipBlockExpireInSeconds = blockSeconds;
-					var param = {siteId : $('#site').val()};
-					param.rule = JSON.stringify(field);
-					
-					setRuleSaving(true);
-
-					$.post('/bot/ua/rule/save',  param, function(res) {
-						setRuleSaving(false);
-						if (res && res.code == 200) {
-							table.reloadData('id-table-rules');
-							layer.closeLast('page');
-							popup.success("已保存");
-							return true;
-						} else {
-							popup.failure(res.msg);
+					var siteId = String($('#site').val());
+					SiteInherit.confirmFork(rulesInherited && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							return;
 						}
-					}, "json").fail(function() {
-						setRuleSaving(false);
-						popup.failure('请求失败，请重试');
+						var param = {siteId : siteId};
+						param.rule = JSON.stringify(field);
+
+						setRuleSaving(true);
+
+						$.post('/bot/ua/rule/save',  param, function(res) {
+							setRuleSaving(false);
+							if (res && res.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyRuleScope(res);
+									table.reloadData('id-table-rules');
+								}
+								layer.closeLast('page');
+								popup.success("已保存");
+								return true;
+							} else {
+								popup.failure((res && res.msg) || '保存失败');
+							}
+						}, "json").fail(function() {
+							setRuleSaving(false);
+							popup.failure('请求失败，请重试');
+						});
+					}, null, {
+						message: '当前站点跟随全局 User-Agent 规则，保存后将创建站点独立规则（复制全局规则后修改），不影响全局规则。',
+						title: '创建站点独立规则',
+						okText: '继续保存'
 					});
 
 					return false;
 				});
 
 				form.on('switch(filter-rule-state)', function(obj) {
-					var param = {siteId : $('#site').val()};
-					param.ruleId = this.value;
-					param.state = this.checked ? 'on' : 'off';
-
-					$.post('/bot/ua/rule/state/update',  param, function(res) {
-						if (res && res.code == 200) {
-							table.reloadData('id-table-rules');
-							return true;
-						} else {
-							popup.failure(res.msg);
-							return false;
+					var elem = this;
+					var checked = this.checked;
+					var siteId = String($('#site').val());
+					function revert() {
+						$(elem).prop('checked', !checked);
+						form.render('checkbox');
+					}
+					SiteInherit.confirmFork(rulesInherited && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							revert();
+							return;
 						}
-					}, "json");
+						var param = {siteId : siteId, ruleId: elem.value, state: checked ? 'on' : 'off'};
+						$.post('/bot/ua/rule/state/update',  param, function(res) {
+							if (res && res.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyRuleScope(res);
+									table.reloadData('id-table-rules');
+								}
+								return true;
+							} else {
+								revert();
+								popup.failure((res && res.msg) || '操作失败');
+								return false;
+							}
+						}, "json").fail(function() {
+							revert();
+							popup.failure('请求失败，请重试');
+						});
+					}, revert, {
+						message: '当前站点跟随全局 User-Agent 规则，切换规则状态后将创建站点独立规则（复制全局规则后修改），不影响全局规则。',
+						title: '创建站点独立规则',
+						okText: '继续修改'
+					});
+					return false;
 				});
 
 				form.on('switch(filter-bot-module-state)', function(obj) {
-					var state = this.checked ? 'on' : 'off';
-					var param = {siteId: $('#site').val(), state : state}
-					disableItems('id-captcha-state', !this.checked, true);
-					disableItems('id-trap-state', !this.checked, true);
-
-					$.post('/bot/config/state/update', param, function(data) {
-						if (data && data.code == 200) {
-							return true;
-						} else {
-							popup.failure(data.msg);
-							return false;
+					var elem = this;
+					var checked = this.checked;
+					var siteId = String($('#site').val());
+					function revert() {
+						$(elem).prop('checked', !checked);
+						form.render('checkbox', 'filter-form-bot');
+						disableItems('id-captcha-state', false, true);
+						disableItems('id-trap-state', false, true);
+						renderScope();
+					}
+					SiteInherit.confirmFork(configInherited && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							revert();
+							return;
 						}
-					}, "json");
+						disableItems('id-captcha-state', !checked, true);
+						disableItems('id-trap-state', !checked, true);
+						$.post('/bot/config/state/update', {siteId: siteId, state : checked ? 'on' : 'off'}, function(data) {
+							if (data && data.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyConfigScope(data);
+								}
+								return true;
+							} else {
+								revert();
+								popup.failure((data && data.msg) || '操作失败');
+								return false;
+							}
+						}, "json").fail(function() {
+							revert();
+							popup.failure('请求失败，请重试');
+						});
+					}, revert);
 				});
 
 				form.on('switch(filter-bot-captcha-state)', function(obj) {

@@ -6,58 +6,44 @@ local config = require "config"
 local file = require "file_utils"
 local user = require "user"
 local rule_utils = require "lib.rule_utils"
-
-local get_site_config_file = config.get_site_config_file
-local get_site_module_rule_file = config.get_site_module_rule_file
-local update_site_config_file = config.update_site_config_file
-local is_global_waf_off = config.is_global_waf_off
+local site_settings = require "lib.site_settings"
 
 local read_file_to_string = file.read_file_to_string
-local write_string_to_file = file.write_string_to_file
-local is_file_exists = file.is_file_exists
-local is_directory = file.is_directory
-local mkdir = file.mkdir
-
-local cjson_decode = cjson.decode
 local cjson_encode = cjson.encode
 
 local _M = {}
 
 local MODULE_ID = 'sensitive'
+local LOCK_MSG = '全局 WAF 已关闭，请先在「全局设置」中开启 WAF'
 
-local function get_site_sensitive_words_file(site_id)
-    local rule_file = ''
-    if site_id == '0' then
-        rule_file = config.CONF_PATH .. '/global_rules/sensitiveWords'
-    else
-        rule_file = config.CONF_PATH .. '/sites/' .. site_id .. '/rules/sensitiveWords'
-        if not is_file_exists(rule_file) then
-            rule_file = config.CONF_PATH .. '/global_rules/sensitiveWords'
-        end
+local function is_post_request()
+    if ngx.req.get_method and ngx.req.get_method() ~= 'POST' then
+        return false
     end
-
-    return rule_file, read_file_to_string(rule_file)
+    return true
 end
 
-local function update_site_sensitive_words_file(site_id, str)
-    local rule_file = ''
-    if site_id == '0' then
-        rule_file = config.CONF_PATH .. '/global_rules/sensitiveWords'
-    else
-        local site_dir = config.CONF_PATH .. '/sites/' .. site_id
-        if not is_directory(site_dir) then
-            mkdir(site_dir)
-        end
+local function append_scopes(site_id, meta, response)
+    local config_src, config_inh = site_settings.unit_scope(site_id, meta, 'sensitiveDataFilter')
+    local rules_src, rules_inh = site_settings.rule_scope(site_id, MODULE_ID)
+    local words_src, words_inh = site_settings.words_scope(site_id)
+    response.source = { config = config_src, rules = rules_src, words = words_src }
+    response.inherited = { config = config_inh, rules = rules_inh, words = words_inh }
+end
 
-        local rules_dir = site_dir .. '/rules'
-        if not is_directory(rules_dir) then
-            mkdir(rules_dir)
+local function read_request_body_args()
+    ngx.req.read_body()
+    local body_raw = ngx.req.get_body_data()
+    if not body_raw then
+        local body_file = ngx.req.get_body_file()
+        if body_file then
+            body_raw = read_file_to_string(body_file)
         end
-
-        rule_file = rules_dir .. '/sensitiveWords'
     end
-
-    return write_string_to_file(rule_file, str)
+    if body_raw and body_raw ~= "" then
+        return ngx.decode_args(body_raw, 0)
+    end
+    return nil
 end
 
 function _M.do_request()
@@ -78,57 +64,68 @@ function _M.do_request()
         -- 查询配置信息
         local args, err = ngx.req.get_uri_args()
         if args then
-            local site_id = tostring(args['siteId'])
-            local _, content = get_site_config_file(site_id)
-            if content then
-                local config_table = cjson_decode(content)
-                if config_table then
-                    local _, sensitiveWords = get_site_sensitive_words_file(site_id)
-
+            local site_id = args['siteId'] ~= nil and tostring(args['siteId']) or '0'
+            if not site_settings.is_valid_site_id(site_id) then
+                response.code = 500
+                response.msg = 'param error'
+            else
+                local effective, meta, load_err = site_settings.get_effective(site_id)
+                local words, _, words_err = site_settings.read_words(site_id)
+                if not effective then
+                    response.code = 500
+                    response.msg = load_err or '配置加载失败'
+                elseif words == nil then
+                    response.code = 500
+                    response.msg = words_err or '敏感词读取失败'
+                else
                     local data = {}
-                    data.sensitiveDataFilter = config_table.sensitiveDataFilter
-                    data.senstiveWords = sensitiveWords
+                    data.sensitiveDataFilter = type(effective.sensitiveDataFilter) == 'table'
+                        and effective.sensitiveDataFilter or { state = 'off' }
+                    data.senstiveWords = words
 
                     response.data = cjson_encode(data)
-                    response.globalWafOff = is_global_waf_off()
+                    response.globalWafOff = site_settings.is_global_waf_off()
+                    append_scopes(site_id, meta, response)
                 end
-            else
-                response.code = 500
-                response.msg = 'no config file found'
             end
         else
             response.code = 500
             response.msg = err
         end
     elseif uri == "/sensitive/config/state/update" then
-        -- 修改配置
+        -- 修改配置：站点仅写入 sensitiveDataFilter 顶层字段
         ngx.req.read_body()
         local args, err = ngx.req.get_post_args()
         if args then
-           local site_id = tostring(args['siteId'])
-           local state = args.state
+            local site_id = tostring(args['siteId'])
+            local state = args.state
 
-           if site_id ~= '0' and is_global_waf_off() then
-               response.code = 500
-               response.msg = '全局 WAF 已关闭，请先在「全局设置」中开启 WAF'
-               ngx.say(cjson_encode(response))
-               return
-           end
-
-           local _, content = get_site_config_file(site_id)
-
-           if state and content then
-               local config_table = cjson_decode(content)
-               if config_table then
-                   config_table.sensitiveDataFilter.state = state
-                   local new_config_json = cjson_encode(config_table)
-                   update_site_config_file(site_id, new_config_json)
-                   reload = true
-               end
-           else
-               response.code = 500
-               response.msg = 'param error'
-           end
+            if not site_settings.is_valid_site_id(site_id) or (state ~= 'on' and state ~= 'off') then
+                response.code = 500
+                response.msg = 'param error'
+            elseif site_id ~= '0' and site_settings.is_global_waf_off() then
+                response.code = 500
+                response.msg = LOCK_MSG
+            else
+                local effective, meta, load_err = site_settings.get_effective(site_id)
+                if not effective then
+                    response.code = 500
+                    response.msg = load_err or '配置加载失败'
+                else
+                    local cfg = site_settings.shallow_copy(type(effective.sensitiveDataFilter) == 'table' and effective.sensitiveDataFilter or {})
+                    cfg.state = state
+                    local ok, changed, write_err = site_settings.save_unit(site_id, 'sensitiveDataFilter', cfg, meta)
+                    if not ok then
+                        response.code = 500
+                        response.msg = write_err
+                    else
+                        response.changed = changed
+                        reload = changed
+                        local _, latest_meta = site_settings.get_effective(site_id)
+                        append_scopes(site_id, latest_meta or meta, response)
+                    end
+                end
+            end
         else
             response.code = 500
             response.msg = err
@@ -137,14 +134,8 @@ function _M.do_request()
         -- 查询敏感词过滤规则
         local args, err = ngx.req.get_uri_args()
         if args then
-            local site_id = tostring(args['siteId'])
-            if site_id then
-                local file_path = get_site_module_rule_file(site_id, MODULE_ID)
-                response = rule_utils.list_rules(file_path)
-            else
-                response.code = 500
-                response.msg = 'param error'
-            end
+            local site_id = args['siteId'] ~= nil and tostring(args['siteId']) or '0'
+            response = rule_utils.list_site_rules(site_id, MODULE_ID)
         else
             response.code = 500
             response.msg = err
@@ -155,21 +146,26 @@ function _M.do_request()
         local args, err = ngx.req.get_post_args()
         if args then
             local site_id = tostring(args['siteId'])
-            if site_id then
+            if not site_settings.is_valid_site_id(site_id) then
+                response.code = 500
+                response.msg = 'param error'
+            elseif site_id ~= '0' and site_settings.is_global_waf_off() then
+                response.code = 500
+                response.msg = LOCK_MSG
+            else
                 local rule_new = rule_utils.get_rule_from_request()
                 if rule_new then
                     rule_new.id = tonumber(rule_new.id)
                     rule_new.action = 'coding'
 
                     response = rule_utils.save_or_update_site_rule(site_id, MODULE_ID, rule_new)
-                    reload = true
+                    if response and response.code == 200 then
+                        reload = response.changed == true
+                    end
                 else
                     response.code = 500
                     response.msg = 'param error'
                 end
-            else
-                response.code = 500
-                response.msg = 'param error'
             end
         else
             response.code = 500
@@ -184,16 +180,17 @@ function _M.do_request()
             local rule_id = tonumber(args['ruleId'])
             local state = tostring(args['state'])
 
-            if site_id ~= '0' and is_global_waf_off() then
+            if not site_settings.is_valid_site_id(site_id) then
                 response.code = 500
-                response.msg = '全局 WAF 已关闭，请先在「全局设置」中开启 WAF'
-                ngx.say(cjson_encode(response))
-                return
-            end
-
-            response = rule_utils.update_site_rule_state(site_id, MODULE_ID, rule_id, state)
-            if response and response.code == 200 then
-                reload = true
+                response.msg = 'param error'
+            elseif site_id ~= '0' and site_settings.is_global_waf_off() then
+                response.code = 500
+                response.msg = LOCK_MSG
+            else
+                response = rule_utils.update_site_rule_state(site_id, MODULE_ID, rule_id, state)
+                if response and response.code == 200 then
+                    reload = response.changed == true
+                end
             end
         else
             response.code = 500
@@ -203,46 +200,133 @@ function _M.do_request()
         -- 获取敏感词内容
         local args, err = ngx.req.get_uri_args()
         if args then
-            local site_id = tostring(args['siteId'])
-            local _, content = get_site_sensitive_words_file(site_id)
-
-            response.data = {content = content}
+            local site_id = args['siteId'] ~= nil and tostring(args['siteId']) or '0'
+            if not site_settings.is_valid_site_id(site_id) then
+                response.code = 500
+                response.msg = 'param error'
+            else
+                local content, _, words_err = site_settings.read_words(site_id)
+                if content == nil then
+                    response.code = 500
+                    response.msg = words_err or '敏感词读取失败'
+                else
+                    response.data = {content = content}
+                    response.source, response.inherited = site_settings.words_scope(site_id)
+                end
+            end
         else
             response.code = 500
             response.msg = err
         end
     elseif uri == "/sensitive/words/update" then
-        -- 修改敏感词
-        local args = nil
-
-        ngx.req.read_body()
-
-        local body_raw = ngx.req.get_body_data()
-        if not body_raw then
-            local body_file = ngx.req.get_body_file()
-            if body_file then
-                body_raw = read_file_to_string(body_file)
-            end
-        end
-
-        if body_raw and body_raw ~= "" then
-            args = ngx.decode_args(body_raw, 0)
-        end
-
+        -- 修改敏感词：站点首次保存创建站点独立文件，仅写敏感词文件本身
+        local args = read_request_body_args()
         if args then
-            local site_id = tostring(args['siteId'])
+            local site_id = args['siteId'] ~= nil and tostring(args['siteId']) or ''
             local content = args['content']
-            if content then
-                update_site_sensitive_words_file(site_id, content)
-                reload = true
+            if not site_settings.is_valid_site_id(site_id) or content == nil then
+                response.code = 500
+                response.msg = 'param error'
+            elseif site_id ~= '0' and site_settings.is_global_waf_off() then
+                response.code = 500
+                response.msg = LOCK_MSG
+            else
+                local effective, _, load_err = site_settings.get_effective(site_id)
+                if not effective then
+                    response.code = 500
+                    response.msg = load_err or '配置加载失败'
+                else
+                    local changed = false
+                    local save_err = nil
+                    local site_path = site_settings.words_path(site_id)
+                    local current = read_file_to_string(site_path)
+                    if current ~= content then
+                        local ok, err = site_settings.save_words(site_id, content)
+                        if not ok then
+                            save_err = err
+                        else
+                            changed = true
+                        end
+                    end
+
+                    if save_err then
+                        response.code = 500
+                        response.msg = save_err
+                    else
+                        response.changed = changed
+                        reload = changed
+                        response.source, response.inherited = site_settings.words_scope(site_id)
+                    end
+                end
+            end
+        else
+            response.code = 500
+            response.msg = 'param error'
+        end
+    elseif uri == "/sensitive/restore" then
+        -- scope=main 恢复敏感数据过滤配置与规则；scope=words 恢复敏感词
+        if not is_post_request() then
+            response.code = 405
+            response.msg = 'Method Not Allowed'
+            ngx.status = 405
+        else
+            ngx.req.read_body()
+            local args, err = ngx.req.get_post_args()
+            if not args then
+                response.code = 500
+                response.msg = err
+            else
+                local site_id = tostring(args['siteId'])
+                local scope = args['scope'] or 'main'
+                if not site_settings.is_valid_site_id(site_id) or site_id == '0'
+                    or (scope ~= 'main' and scope ~= 'words') then
+                    response.code = 500
+                    response.msg = 'param error'
+                elseif site_settings.is_global_waf_off() then
+                    response.code = 500
+                    response.msg = LOCK_MSG
+                else
+                    local effective, meta, load_err = site_settings.get_effective(site_id)
+                    if not effective then
+                        response.code = 500
+                        response.msg = load_err or '配置加载失败'
+                    elseif scope == 'words' then
+                        local ok, changed, rm_err = site_settings.remove_site_words(site_id)
+                        if not ok then
+                            response.code = 500
+                            response.msg = rm_err
+                        else
+                            response.changed = changed
+                            reload = changed
+                            append_scopes(site_id, meta, response)
+                        end
+                    else
+                        local ok_rule, changed_rule, rule_err = site_settings.remove_site_rule(site_id, MODULE_ID)
+                        if not ok_rule then
+                            response.code = 500
+                            response.msg = rule_err
+                        else
+                            local ok_cfg, changed_cfg, cfg_err = site_settings.delete_config_key(site_id, 'sensitiveDataFilter')
+                            if not ok_cfg then
+                                response.code = 500
+                                response.msg = cfg_err
+                            else
+                                response.changed = changed_rule or changed_cfg
+                                reload = response.changed == true
+                                local _, latest_meta = site_settings.get_effective(site_id)
+                                append_scopes(site_id, latest_meta, response)
+                            end
+                        end
+                    end
+                end
             end
         end
     end
 
     ngx.say(cjson_encode(response))
 
-    -- 如果没有错误且需要重载配置文件则重载配置文件
-    if response.code == 200 and reload == true then
+    -- 如果没有错误且配置实际发生变化则重载配置文件
+    if (response.code == 200 or response.code == 0) and reload == true then
         config.reload_config_file()
     end
 end

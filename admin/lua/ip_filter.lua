@@ -10,6 +10,7 @@ local ip_utils = require "ip_utils"
 local request = require "lib.request"
 local sql = require "sql"
 local lfs = require "lfs"
+local site_settings = require "lib.site_settings"
 
 local tonumber = tonumber
 local type = type
@@ -22,27 +23,29 @@ local read_file_to_string = file.read_file_to_string
 local read_file_to_table = file.read_file_to_table
 local write_string_to_file = file.write_string_to_file
 
-local get_site_config = config.get_site_config
-local get_site_config_file = config.get_site_config_file
-local update_site_config_file = config.update_site_config_file
-local is_global_waf_off = config.is_global_waf_off
 local is_system_option_on = config.is_system_option_on
-
 local cjson_decode = cjson.decode
 local cjson_encode = cjson.encode
-
 local get_request_body = request.get_request_body
 
 local _M = {}
 
 local IP_WHITELIST_PATH = config.CONF_PATH .. '/global_rules/ipWhiteList'
 local IP_BLACKLIST_PATH = config.CONF_PATH .. '/global_rules/ipBlackList'
+local LOCK_MSG = '全局 WAF 已关闭，请先在「全局设置」中开启 WAF'
 
 local COUNTRY_CODE_PATTERN = '^[A-Z][A-Z]$'
 local PROVINCE_CODE_PATTERN = '^CN%-[A-Z][A-Z]$'
 local MAX_COUNTRY_COUNT = 300
 local MAX_PROVINCE_COUNT = 64
 local GEO_IMPACT_DAYS = 6
+
+local function is_post_request()
+    if ngx.req.get_method and ngx.req.get_method() ~= 'POST' then
+        return false
+    end
+    return true
+end
 
 local function json_array(list)
     if type(list) ~= 'table' or #list == 0 then
@@ -108,90 +111,6 @@ local function normalize_code_list(list, pattern)
     return result
 end
 
-local function load_json_table(path)
-    local content = read_file_to_string(path)
-    if not content or content == '' then
-        return nil, '配置文件为空或无法读取：' .. path
-    end
-    local ok, value = pcall(cjson_decode, content)
-    if not ok or type(value) ~= 'table' then
-        return nil, '配置文件解析失败：' .. path
-    end
-    return value, nil
-end
-
-local function is_valid_site_id(site_id)
-    return type(site_id) == 'string' and site_id:match('^%d+$') ~= nil
-end
-
-local function site_config_path(site_id)
-    if site_id == '0' then
-        return config.CONF_PATH .. '/global.json'
-    end
-    return config.CONF_PATH .. '/sites/' .. site_id .. '/config.json'
-end
-
-local function is_regular_file(path)
-    local ok, attr = pcall(lfs.attributes, path)
-    return ok and type(attr) == 'table' and attr.mode == 'file'
-end
-
--- 读取要写入的配置文件：
--- 站点没有独立配置时返回空表（只写必要字段，其余继续继承全局），
--- 已有配置则在其基础上修改；文件损坏时拒绝写入，避免覆盖用户数据。
-local function load_config_for_write(site_id)
-    local target_path = site_config_path(site_id)
-    if site_id == '0' or is_regular_file(target_path) then
-        local cfg, err = load_json_table(target_path)
-        if not cfg then
-            return nil, err
-        end
-        return cfg
-    end
-    return {}
-end
-
--- 读取站点生效配置（站点未配置的顶层字段回退全局），同时返回是否继承全局 geoip
--- 返回 effective, inherited, err：global/站点配置文件存在但损坏时明确报错，不静默按空配置处理
-local function get_effective_site_config(site_id)
-    local global_path = site_config_path('0')
-    local global_cfg = {}
-    if is_regular_file(global_path) then
-        local global_err = nil
-        global_cfg, global_err = load_json_table(global_path)
-        if not global_cfg then
-            return nil, false, global_err
-        end
-    end
-
-    if site_id == '0' then
-        return global_cfg, false, nil
-    end
-
-    local raw = nil
-    local site_path = site_config_path(site_id)
-    if is_regular_file(site_path) then
-        local site_err = nil
-        raw, site_err = load_json_table(site_path)
-        if not raw then
-            return nil, false, site_err
-        end
-    end
-    local inherited = raw == nil or type(raw.geoip) ~= 'table'
-
-    local effective = {}
-    for k, v in pairs(global_cfg) do
-        effective[k] = v
-    end
-    if raw then
-        for k, v in pairs(raw) do
-            effective[k] = v
-        end
-    end
-
-    return effective, inherited, nil
-end
-
 -- 地域封禁状态下发：显式 geoip.state 独立于 IP 黑名单开关；
 -- 旧配置缺少 state 时回退 blackIP 开关（与运行时 geoip.lua 保持一致）
 local function resolve_geo_state(site_cfg)
@@ -208,6 +127,18 @@ local function resolve_geo_state(site_cfg)
         return 'on', false
     end
     return 'off', false
+end
+
+local function append_scopes(site_id, meta, response)
+    local keys = { 'whiteIP', 'blackIP', 'geoip' }
+    local source, inherited = {}, {}
+    for _, key in ipairs(keys) do
+        local src, inh = site_settings.unit_scope(site_id, meta, key)
+        source[key] = src
+        inherited[key] = inh
+    end
+    response.source = source
+    response.inherited = inherited
 end
 
 local function get_geoip_db_status()
@@ -265,12 +196,12 @@ function _M.do_request()
     if uri == "/ip/filter/config/get" then
         local args, err = ngx.req.get_uri_args()
         if args then
-            local site_id = tostring(args['siteId'] or '0')
-            if not is_valid_site_id(site_id) then
+            local site_id = args['siteId'] ~= nil and tostring(args['siteId']) or '0'
+            if not site_settings.is_valid_site_id(site_id) then
                 response.code = 500
                 response.msg = 'param error'
             else
-                local effective, inherited, load_err = get_effective_site_config(site_id)
+                local effective, meta, load_err = site_settings.get_effective(site_id)
                 if not effective then
                     response.code = 500
                     response.msg = load_err or '配置加载失败'
@@ -287,14 +218,15 @@ function _M.do_request()
                         stateExplicit = geo_state_explicit,
                         disallowCountrys = json_array(countries),
                         disallowProvinces = json_array(provinces),
-                        inherited = inherited,
+                        inherited = site_id ~= '0' and meta.overrides.geoip ~= true,
                     }
                     -- 兼容旧字段
                     data.disallowCountrys = data.geoip.disallowCountrys
 
                     response.data = cjson_encode(data)
-                    response.globalWafOff = is_global_waf_off()
+                    response.globalWafOff = site_settings.is_global_waf_off()
                     response.geoipDb = get_geoip_db_status()
+                    append_scopes(site_id, meta, response)
                 end
             end
         else
@@ -302,7 +234,7 @@ function _M.do_request()
             response.msg = err
         end
     elseif uri == "/ip/filter/config/state/update" then
-        -- 修改IP黑白名单启用状态
+        -- 修改IP黑白名单启用状态：站点只写入变化的开关字段
         ngx.req.read_body()
         local args, err = ngx.req.get_post_args()
 
@@ -310,37 +242,44 @@ function _M.do_request()
             local site_id = args['siteId'] ~= nil and tostring(args['siteId']) or ''
             local state = args.state
 
-            if not is_valid_site_id(site_id) or (state ~= 'on' and state ~= 'off')
+            if not site_settings.is_valid_site_id(site_id) or (state ~= 'on' and state ~= 'off')
                 or (not args.whiteIP and not args.blackIP) then
                 response.code = 500
                 response.msg = 'param error'
-            elseif site_id ~= '0' and is_global_waf_off() then
+            elseif site_id ~= '0' and site_settings.is_global_waf_off() then
                 response.code = 500
-                response.msg = '全局 WAF 已关闭，请先在「全局设置」中开启 WAF'
+                response.msg = LOCK_MSG
             else
-                local config_table, load_err = load_config_for_write(site_id)
-                if not config_table then
+                local effective, meta, load_err = site_settings.get_effective(site_id)
+                if not effective then
                     response.code = 500
-                    response.msg = load_err
+                    response.msg = load_err or '配置加载失败'
                 else
-                    if args.whiteIP then
-                        config_table.whiteIP = type(config_table.whiteIP) == 'table' and config_table.whiteIP or {}
-                        config_table.whiteIP.state = state
+                    local changed = false
+                    local save_err = nil
+                    for _, key in ipairs({ 'whiteIP', 'blackIP' }) do
+                        if args[key] then
+                            local unit = site_settings.shallow_copy(type(effective[key]) == 'table' and effective[key] or {})
+                            unit.state = state
+                            local ok, unit_changed, write_err = site_settings.save_unit(site_id, key, unit, meta)
+                            if not ok then
+                                save_err = write_err
+                                break
+                            end
+                            if unit_changed then
+                                changed = true
+                            end
+                        end
                     end
 
-                    if args.blackIP then
-                        config_table.blackIP = type(config_table.blackIP) == 'table' and config_table.blackIP or {}
-                        config_table.blackIP.state = state
-                    end
-
-                    local ok, write_err = update_site_config_file(site_id, cjson_encode(config_table))
-                    if not ok then
+                    if save_err then
                         response.code = 500
-                        response.msg = '保存失败：' .. tostring(write_err or 'unknown error')
+                        response.msg = save_err
                     else
-                        response.code = 200
-                        response.msg = ''
-                        reload = true
+                        response.changed = changed
+                        reload = changed
+                        local _, latest_meta = site_settings.get_effective(site_id)
+                        append_scopes(site_id, latest_meta or meta, response)
                     end
                 end
             end
@@ -349,15 +288,30 @@ function _M.do_request()
             response.msg = err
         end
     elseif uri == "/ip/filter/rule/list" then
-        -- ip黑白名单列表
-        local data = {}
+        -- ip黑白名单列表：状态按站点生效配置返回，名单内容仅全局一份
+        local args = ngx.req.get_uri_args()
+        local site_id = (args and args['siteId'] ~= nil) and tostring(args['siteId']) or '0'
+        if not site_settings.is_valid_site_id(site_id) then
+            response.code = 500
+            response.msg = 'param error'
+        else
+            local effective, meta, load_err = site_settings.get_effective(site_id)
+            if not effective then
+                response.code = 500
+                response.msg = load_err or '配置加载失败'
+            else
+                local white_state = type(effective.whiteIP) == 'table' and effective.whiteIP.state or 'off'
+                local black_state = type(effective.blackIP) == 'table' and effective.blackIP.state or 'off'
+                local data = {}
+                data[1] = {id = 1, state = white_state, content = get_ip_list_preview(IP_WHITELIST_PATH)}
+                data[2] = {id = 2, state = black_state, content = get_ip_list_preview(IP_BLACKLIST_PATH)}
 
-        data[1] = {id = 1, state = get_site_config("whiteIP").state, content = get_ip_list_preview(IP_WHITELIST_PATH)}
-        data[2] = {id = 2, state = get_site_config("blackIP").state, content = get_ip_list_preview(IP_BLACKLIST_PATH)}
-
-        response.data = data
-        response.count = 2
-        response.code = 0
+                response.data = data
+                response.count = 2
+                response.code = 0
+                append_scopes(site_id, meta, response)
+            end
+        end
     elseif uri == "/ip/filter/rule/get" then
         -- ip黑白名单内容
         local args, err = ngx.req.get_uri_args()
@@ -377,7 +331,7 @@ function _M.do_request()
             response.msg = err
         end
     elseif uri == "/ip/filter/rule/update" then
-        -- 修改ip黑白名单内容
+        -- 修改ip黑白名单内容（仅全局名单）
         local id = nil
         local content = nil
         local args = nil
@@ -393,12 +347,22 @@ function _M.do_request()
             content = args['content']
 
             if (id == 1 or id == 2) and content ~= nil then
-                if id == 1 then
-                    write_string_to_file(IP_WHITELIST_PATH, trim(content))
+                local effective, _, load_err = site_settings.get_effective('0')
+                if not effective then
+                    response.code = 500
+                    response.msg = load_err or '配置加载失败'
                 else
-                    write_string_to_file(IP_BLACKLIST_PATH, trim(content))
+                    local target_path = id == 1 and IP_WHITELIST_PATH or IP_BLACKLIST_PATH
+                    local new_content = trim(content)
+                    local current = read_file_to_string(target_path)
+                    if current ~= new_content then
+                        write_string_to_file(target_path, new_content)
+                        response.changed = true
+                        reload = true
+                    else
+                        response.changed = false
+                    end
                 end
-                reload = true
             else
                 response.code = 500
                 response.msg = 'param error'
@@ -422,40 +386,37 @@ function _M.do_request()
                 end
             end
 
-            if not is_valid_site_id(site_id) or not countries or not provinces or not state_valid then
+            if not site_settings.is_valid_site_id(site_id) or not countries or not provinces or not state_valid then
                 response.code = 500
                 response.msg = 'param error'
-            elseif site_id ~= '0' and is_global_waf_off() then
+            elseif site_id ~= '0' and site_settings.is_global_waf_off() then
                 response.code = 500
-                response.msg = '全局 WAF 已关闭，请先在「全局设置」中开启 WAF'
+                response.msg = LOCK_MSG
             else
-                local effective, _, effective_err = get_effective_site_config(site_id)
-                local target_cfg, load_err = load_config_for_write(site_id)
-
+                local effective, meta, effective_err = site_settings.get_effective(site_id)
                 if not effective then
                     response.code = 500
                     response.msg = effective_err or '配置加载失败'
-                elseif not target_cfg then
-                    response.code = 500
-                    response.msg = load_err
                 else
-                    local geoip = type(target_cfg.geoip) == 'table' and target_cfg.geoip or {}
+                    -- 站点仅保存自己的 geoip 字段，不复制全局 geoip 的其他字段
+                    local raw_geoip = (meta.raw and type(meta.raw.geoip) == 'table') and meta.raw.geoip or {}
+                    local geoip = site_settings.shallow_copy(raw_geoip)
                     if state == nil then
                         state = resolve_geo_state(effective)
                     end
                     geoip.state = state
                     geoip.disallowCountrys = json_array(countries)
                     geoip.disallowProvinces = json_array(provinces)
-                    target_cfg.geoip = geoip
 
-                    local ok, write_err = update_site_config_file(site_id, cjson_encode(target_cfg))
+                    local ok, changed, write_err = site_settings.save_unit(site_id, 'geoip', geoip, meta)
                     if not ok then
                         response.code = 500
-                        response.msg = '保存失败：' .. tostring(write_err or 'unknown error')
+                        response.msg = write_err
                     else
-                        response.code = 200
-                        response.msg = ''
-                        reload = true
+                        response.changed = changed
+                        reload = changed
+                        local _, latest_meta = site_settings.get_effective(site_id)
+                        append_scopes(site_id, latest_meta or meta, response)
                     end
                 end
             end
@@ -465,59 +426,85 @@ function _M.do_request()
         end
     elseif uri == "/ip/filter/rule/geo/inherit" then
         -- 删除站点 geoip 覆盖，恢复跟随全局设置
-        ngx.req.read_body()
-        local args, err = ngx.req.get_post_args()
-        if args then
-            local site_id = args['siteId'] ~= nil and tostring(args['siteId']) or ''
-            if not is_valid_site_id(site_id) or site_id == '0' then
-                response.code = 500
-                response.msg = 'param error'
-            elseif is_global_waf_off() then
-                response.code = 500
-                response.msg = '全局 WAF 已关闭，请先在「全局设置」中开启 WAF'
-            else
-                local target_path = site_config_path(site_id)
-                local has_file = is_regular_file(target_path)
-                local target_cfg = nil
-                local load_err = nil
-
-                if has_file then
-                    local err_msg = nil
-                    target_cfg, err_msg = load_json_table(target_path)
-                    if not target_cfg then
-                        load_err = err_msg
-                    end
-                end
-
-                if load_err then
-                    response.code = 500
-                    response.msg = load_err
-                elseif has_file and target_cfg.geoip ~= nil then
-                    target_cfg.geoip = nil
-                    local ok, write_err
-                    if next(target_cfg) == nil then
-                        -- 没有其他站点覆盖项时删除空配置文件，保持干净的继承状态
-                        ok, write_err = os.remove(target_path)
-                    else
-                        ok, write_err = update_site_config_file(site_id, cjson_encode(target_cfg))
-                    end
-                    if not ok then
-                        response.code = 500
-                        response.msg = '恢复失败：' .. tostring(write_err or 'unknown error')
-                    else
-                        response.code = 200
-                        response.msg = ''
-                        reload = true
-                    end
-                else
-                    response.code = 200
-                    response.msg = ''
-                    reload = true
-                end
-            end
+        if not is_post_request() then
+            response.code = 405
+            response.msg = 'Method Not Allowed'
+            ngx.status = 405
         else
-            response.code = 500
-            response.msg = err
+            ngx.req.read_body()
+            local args, err = ngx.req.get_post_args()
+            if args then
+                local site_id = args['siteId'] ~= nil and tostring(args['siteId']) or ''
+                if not site_settings.is_valid_site_id(site_id) or site_id == '0' then
+                    response.code = 500
+                    response.msg = 'param error'
+                elseif site_settings.is_global_waf_off() then
+                    response.code = 500
+                    response.msg = LOCK_MSG
+                else
+                    local effective, _, load_err = site_settings.get_effective(site_id)
+                    if not effective then
+                        response.code = 500
+                        response.msg = load_err or '配置加载失败'
+                    else
+                        local ok, changed, rm_err = site_settings.delete_config_key(site_id, 'geoip')
+                        if not ok then
+                            response.code = 500
+                            response.msg = rm_err
+                        else
+                            response.changed = changed
+                            reload = changed
+                            local _, latest_meta = site_settings.get_effective(site_id)
+                            append_scopes(site_id, latest_meta, response)
+                        end
+                    end
+                end
+            else
+                response.code = 500
+                response.msg = err
+            end
+        end
+    elseif uri == "/ip/filter/config/inherit" then
+        -- 删除站点 IP 白名单/黑名单开关覆盖，恢复跟随全局
+        if not is_post_request() then
+            response.code = 405
+            response.msg = 'Method Not Allowed'
+            ngx.status = 405
+        else
+            ngx.req.read_body()
+            local args, err = ngx.req.get_post_args()
+            if args then
+                local site_id = args['siteId'] ~= nil and tostring(args['siteId']) or ''
+                local module_id = tostring(args['moduleId'] or '')
+                if not site_settings.is_valid_site_id(site_id) or site_id == '0'
+                    or (module_id ~= 'whiteIP' and module_id ~= 'blackIP') then
+                    response.code = 500
+                    response.msg = 'param error'
+                elseif site_settings.is_global_waf_off() then
+                    response.code = 500
+                    response.msg = LOCK_MSG
+                else
+                    local effective, _, load_err = site_settings.get_effective(site_id)
+                    if not effective then
+                        response.code = 500
+                        response.msg = load_err or '配置加载失败'
+                    else
+                        local ok, changed, rm_err = site_settings.delete_config_key(site_id, module_id)
+                        if not ok then
+                            response.code = 500
+                            response.msg = rm_err
+                        else
+                            response.changed = changed
+                            reload = changed
+                            local _, latest_meta = site_settings.get_effective(site_id)
+                            append_scopes(site_id, latest_meta, response)
+                        end
+                    end
+                end
+            else
+                response.code = 500
+                response.msg = err
+            end
         end
     elseif uri == "/ip/filter/rule/geo/impact" then
         -- 估算所选地区近 7 天（今天 + 前 6 天）来源请求量，供保存前确认提示
@@ -530,7 +517,7 @@ function _M.do_request()
             local countries = validate_code_list(parse_json_array(args['countries']), COUNTRY_CODE_PATTERN, MAX_COUNTRY_COUNT)
             local provinces = validate_code_list(parse_json_array(args['provinces']), PROVINCE_CODE_PATTERN, MAX_PROVINCE_COUNT)
 
-            if not is_valid_site_id(site_id) or not countries or not provinces then
+            if not site_settings.is_valid_site_id(site_id) or not countries or not provinces then
                 response.code = 500
                 response.msg = 'param error'
             elseif not is_system_option_on('mysql') then

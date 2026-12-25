@@ -5,6 +5,7 @@
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
 		<title>敏感数据过滤</title>
 		<link href="../../component/pear/css/pear.css" rel="stylesheet">
+		<link href="../../css/site-inherit.css" rel="stylesheet">
 		<style>
 			p {margin: 6px 15px;}
 		</style>
@@ -36,7 +37,14 @@
 		<div class="layui-row layui-col-space10">
 			<div class="layui-col-md12">
 				<div class="layui-card">
-					<div class="layui-card-header">敏感数据过滤设置</div>
+					<div class="layui-card-header site-card-header">
+						<div class="site-title-group">
+							<span class="site-card-title">敏感数据过滤设置</span>
+							<span class="site-title-divider" id="sensitive-scope-divider" style="display:none;"></span>
+							<span class="site-scope-tag" id="sensitive-scope-tag" style="display:none;">跟随全局</span>
+							<button type="button" class="site-inherit-btn" id="sensitive-restore-btn" style="display:none;" title="删除站点独立配置与规则，恢复跟随全局设置"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
+						</div>
+					</div>
 					<div class="layui-card-body">
 						<div class="layui-row layui-col-space10">
 							<div class="layui-col-md12">
@@ -62,7 +70,14 @@
 		<div class="layui-row layui-col-space10">
 			<div class="layui-col-md12">
 				<div class="layui-card">
-					<div class="layui-card-header">敏感词</div>
+					<div class="layui-card-header site-card-header">
+						<div class="site-title-group">
+							<span class="site-card-title">敏感词</span>
+							<span class="site-title-divider" id="words-scope-divider" style="display:none;"></span>
+							<span class="site-scope-tag" id="words-scope-tag" style="display:none;">跟随全局</span>
+							<button type="button" class="site-inherit-btn" id="words-restore-btn" style="display:none;" title="删除站点独立敏感词，恢复跟随全局设置"><i class="layui-icon layui-icon-return"></i><span>恢复跟随全局</span></button>
+						</div>
+					</div>
 					<div class="layui-card-body">
 						<div class="layui-row layui-col-space10">
 							<div class="layui-col-md12">
@@ -171,7 +186,7 @@
 		<script src="../../component/pear/pear.js"></script>
 		<script src="../../js/action.js"></script>
 		<script src="../../js/site.js"></script>
-
+		<script src="../../js/site-inherit.js"></script>
 		<script>
 			window.siteRuleLocked = false;
 			layui.use(['form','table','util','jquery','popup'], function() {
@@ -182,13 +197,70 @@
 				var layer = layui.layer;
 				var $ = layui.$;
 
+				var configInherited = true;
+				var rulesInherited = true;
+				var wordsInherited = true;
+				var configLocked = false;
+				var configSeq = 0;
+				var tableSiteId = null;
+
+				function renderScope() {
+					var siteId = String($('#site').val());
+					var siteView = SiteInherit.isSite(siteId);
+					var mainInherited = configInherited && rulesInherited;
+					var mainTips = {};
+					var wordsTips = {};
+					if (mainInherited) {
+						mainTips.inheritedTip = '当前站点跟随全局设置，修改开关或规则后将创建站点独立配置，不再随全局设置变化';
+					} else {
+						var parts = [];
+						if (!configInherited) parts.push('配置');
+						if (!rulesInherited) parts.push('规则');
+						mainTips.independentTip = '当前站点的' + parts.join('与') + '为独立配置，不受全局设置影响';
+					}
+					if (wordsInherited) {
+						wordsTips.inheritedTip = '当前站点跟随全局敏感词，编辑保存后将创建站点独立敏感词，不再随全局设置变化';
+					} else {
+						wordsTips.independentTip = '当前站点使用独立敏感词，不受全局敏感词影响';
+					}
+					$('#sensitive-scope-divider, #words-scope-divider').toggle(siteView);
+					SiteInherit.applyScope({tag: '#sensitive-scope-tag', restore: '#sensitive-restore-btn'}, siteId, mainInherited, configLocked, mainTips);
+					SiteInherit.applyScope({tag: '#words-scope-tag', restore: '#words-restore-btn'}, siteId, wordsInherited, configLocked, wordsTips);
+				}
+
+				function applyScopeData(inherited) {
+					if (inherited && typeof inherited === 'object') {
+						if (typeof inherited.config === 'boolean') configInherited = inherited.config;
+						if (typeof inherited.rules === 'boolean') rulesInherited = inherited.rules;
+						if (typeof inherited.words === 'boolean') wordsInherited = inherited.words;
+					}
+					renderScope();
+				}
+
+				function applyRuleScope(res) {
+					if (res && typeof res.inherited === 'boolean') {
+						rulesInherited = res.inherited;
+						renderScope();
+					}
+				}
+
+				function applyWordsScope(res) {
+					if (res && typeof res.inherited === 'boolean') {
+						wordsInherited = res.inherited;
+						renderScope();
+					}
+				}
+
 				// 全局 WAF 关闭时禁用站点级开关，避免改了配置却不生效
 				function applySiteLock(globalWafOff) {
 					var locked = !!globalWafOff && $('#site').val() !== '0';
 					$('#globalWafTip').toggle(locked);
 					$('#id-sensitive-state').prop('disabled', locked);
+					$('[lay-on="editWords"]').prop('disabled', locked);
 					window.siteRuleLocked = locked;
+					configLocked = locked;
 					form.render(null, 'filter-form-sensitive');
+					renderScope();
 				}
 
 				// 切换域名
@@ -197,7 +269,17 @@
 				});
 
 				function getSiteConfig() {
-					$.get('/sensitive/config/get', {siteId : $('#site').val()}, function(res) {
+					var siteId = String($('#site').val());
+					var seq = ++configSeq;
+					configInherited = true;
+					rulesInherited = true;
+					wordsInherited = true;
+					configLocked = false;
+					renderScope();
+					$.get('/sensitive/config/get', {siteId : siteId}, function(res) {
+						if (seq !== configSeq || String($('#site').val()) !== siteId) {
+							return;
+						}
 						if (res && res.data) {
 							var sensitive = JSON.parse(res.data);
 							var sensitiveDataFilter = sensitive.sensitiveDataFilter;
@@ -207,10 +289,61 @@
 							$('#id-senstiveWords').val(senstiveWords);
 
 							applySiteLock(res.globalWafOff);
+							applyScopeData(res.inherited);
 							reloadTableData();
 						}
 					}, "json");
 				}
+
+				$('#sensitive-restore-btn').on('click', function() {
+					var siteId = String($('#site').val());
+					if (!SiteInherit.isSite(siteId) || configLocked) {
+						return;
+					}
+					SiteInherit.confirmRestore('恢复后将删除该站点独立的敏感数据过滤配置与规则，改用全局设置。', function() {
+						if (String($('#site').val()) !== siteId) {
+							return;
+						}
+						var $btn = $('#sensitive-restore-btn').prop('disabled', true);
+						$.post('/sensitive/restore', {siteId: siteId, scope: 'main'}, function(res) {
+							$btn.prop('disabled', false);
+							if (res && res.code == 200) {
+								popup.success('已恢复跟随全局');
+								getSiteConfig();
+							} else {
+								popup.failure((res && res.msg) || '恢复失败');
+							}
+						}, 'json').fail(function() {
+							$btn.prop('disabled', false);
+							popup.failure('请求失败，请重试');
+						});
+					});
+				});
+
+				$('#words-restore-btn').on('click', function() {
+					var siteId = String($('#site').val());
+					if (!SiteInherit.isSite(siteId) || configLocked) {
+						return;
+					}
+					SiteInherit.confirmRestore('恢复后将删除该站点独立的敏感词，改用全局敏感词。', function() {
+						if (String($('#site').val()) !== siteId) {
+							return;
+						}
+						var $btn = $('#words-restore-btn').prop('disabled', true);
+						$.post('/sensitive/restore', {siteId: siteId, scope: 'words'}, function(res) {
+							$btn.prop('disabled', false);
+							if (res && res.code == 200) {
+								popup.success('已恢复跟随全局');
+								getSiteConfig();
+							} else {
+								popup.failure((res && res.msg) || '恢复失败');
+							}
+						}, 'json').fail(function() {
+							$btn.prop('disabled', false);
+							popup.failure('请求失败，请重试');
+						});
+					});
+				});
 
 				$(function() {
 					loadSiteOptions($('#site'), function() {
@@ -242,17 +375,23 @@
 					css:'.layui-form{margin-top:0px;}',
 					page: true, // 是否显示分页
 					limits: [5, 10, 15, 20, 25, 30],
-					limit: 10
+					limit: 10,
+					done: function(res) {
+						if (res && String(tableSiteId) === String($('#site').val())) {
+							applyRuleScope(res);
+						}
+					}
 				});
 
 				function reloadTableData() {
+					tableSiteId = String($('#site').val());
 					table.reloadData('id-table-rules', {
 						url: '/sensitive/rule/list',
 						page: {
 							curr: 1
 						},
 						where: {
-							siteId: $('#site').val()
+							siteId: tableSiteId
 						}
 					});
 				}
@@ -290,9 +429,14 @@
 
 				util.on('lay-on', {
 					editWords: function() {
-						var param = {siteId : $('#site').val()};
+						var siteId = String($('#site').val());
+						var param = {siteId : siteId};
 						$.get('/sensitive/words/get', param, function(res) {
+							if (String($('#site').val()) !== siteId) {
+								return;
+							}
 							if (res && res.code == 200) {
+								applyWordsScope(res);
 								layer.open({
 									type: 1,
 									title: '编辑敏感词',
@@ -342,54 +486,107 @@
 				form.on('submit(filter-rule-save)', function(data) {
 					var field = data.field;
 					var $btn = $(data.elem);
-					var param = {siteId : $('#site').val()};
-					param.rule = JSON.stringify(field);
-					setSaving($btn, true);
-					$.post('/sensitive/rule/save',  param, function(data) {
-						setSaving($btn, false);
-						if (data && data.code == 200) {
-							table.reloadData('id-table-rules');
-							layer.closeLast('page');
-							popup.success("已保存");
-							return true;
-						} else {
-							popup.failure(data.msg);
-							return false;
+					var siteId = String($('#site').val());
+					SiteInherit.confirmFork(rulesInherited && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							return;
 						}
-					}, "json").fail(function() {
-						setSaving($btn, false);
-						popup.failure('请求失败，请重试');
+						var param = {siteId : siteId};
+						param.rule = JSON.stringify(field);
+						setSaving($btn, true);
+						$.post('/sensitive/rule/save',  param, function(res) {
+							setSaving($btn, false);
+							if (res && res.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyRuleScope(res);
+									table.reloadData('id-table-rules');
+								}
+								layer.closeLast('page');
+								popup.success("已保存");
+								return true;
+							} else {
+								popup.failure((res && res.msg) || '保存失败');
+								return false;
+							}
+						}, "json").fail(function() {
+							setSaving($btn, false);
+							popup.failure('请求失败，请重试');
+						});
+					}, null, {
+						message: '当前站点跟随全局规则，保存后将创建站点独立规则（复制全局规则后修改），不影响全局规则。',
+						title: '创建站点独立规则',
+						okText: '继续保存'
 					});
 
 					return false;
 				});
 
 				form.on('switch(filter-rule-state)', function(obj) {
-					var param = {siteId : $('#site').val()};
-					param.ruleId = this.value;
-					param.state = this.checked ? 'on' : 'off';
-					$.post('/sensitive/rule/state/update',  param, function(data) {
-						if (data && data.code == 200) {
-							table.reloadData('id-table-rules');
-							return true;
-						} else {
-							popup.failure(data.msg);
-							return false;
+					var elem = this;
+					var checked = this.checked;
+					var siteId = String($('#site').val());
+					function revert() {
+						$(elem).prop('checked', !checked);
+						form.render('checkbox');
+					}
+					SiteInherit.confirmFork(rulesInherited && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							revert();
+							return;
 						}
-					}, "json");
+						var param = {siteId : siteId, ruleId: elem.value, state: checked ? 'on' : 'off'};
+						$.post('/sensitive/rule/state/update',  param, function(data) {
+							if (data && data.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyRuleScope(data);
+									table.reloadData('id-table-rules');
+								}
+								return true;
+							} else {
+								revert();
+								popup.failure((data && data.msg) || '操作失败');
+								return false;
+							}
+						}, "json").fail(function() {
+							revert();
+							popup.failure('请求失败，请重试');
+						});
+					}, revert, {
+						message: '当前站点跟随全局规则，切换规则状态后将创建站点独立规则（复制全局规则后修改），不影响全局规则。',
+						title: '创建站点独立规则',
+						okText: '继续修改'
+					});
 				});
 
 				form.on('switch(filter-sensitive-module-state)', function(obj) {
-					var state = this.checked ? 'on' : 'off';
-					var param = {siteId: $('#site').val(), state : state}
-					$.post('/sensitive/config/state/update', param, function(data) {
-						if (data && data.code == 200) {
-							return true;
-						} else {
-							popup.failure(data.msg);
-							return false;
+					var elem = this;
+					var checked = this.checked;
+					var siteId = String($('#site').val());
+					function revert() {
+						$(elem).prop('checked', !checked);
+						form.render('checkbox', 'filter-form-sensitive');
+					}
+					SiteInherit.confirmFork(configInherited && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							revert();
+							return;
 						}
-					}, "json");
+						$.post('/sensitive/config/state/update', {siteId: siteId, state : checked ? 'on' : 'off'}, function(data) {
+							if (data && data.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyScopeData(data.inherited);
+								}
+								return true;
+							} else {
+								revert();
+								popup.failure((data && data.msg) || '操作失败');
+								return false;
+							}
+						}, "json").fail(function() {
+							revert();
+							popup.failure('请求失败，请重试');
+						});
+					}, revert);
 				});
 
 				// 提交事件
@@ -397,23 +594,35 @@
 					var field = data.field; // 获取表单字段值
 					var content = field.content;
 					var $btn = $(data.elem);
-					var param = {siteId : $('#site').val()};
-					param.content = content;
-					setSaving($btn, true);
-					$.post('/sensitive/words/update',  param, function(data) {
-						setSaving($btn, false);
-						if (data && data.code == 200) {
-							layer.closeLast('page');
-							popup.success("已保存");
-							$('#id-senstiveWords').val(content);
-							return true;
-						} else {
-							popup.failure(data.msg);
-							return false;
+					var siteId = String($('#site').val());
+					SiteInherit.confirmFork(wordsInherited && SiteInherit.isSite(siteId), siteId, function() {
+						if (String($('#site').val()) !== siteId) {
+							return;
 						}
-					}, "json").fail(function() {
-						setSaving($btn, false);
-						popup.failure('请求失败，请重试');
+						var param = {siteId : siteId, content: content};
+						setSaving($btn, true);
+						$.post('/sensitive/words/update',  param, function(res) {
+							setSaving($btn, false);
+							if (res && res.code == 200) {
+								if (String($('#site').val()) === siteId) {
+									applyWordsScope(res);
+									$('#id-senstiveWords').val(content);
+								}
+								layer.closeLast('page');
+								popup.success("已保存");
+								return true;
+							} else {
+								popup.failure((res && res.msg) || '保存失败');
+								return false;
+							}
+						}, "json").fail(function() {
+							setSaving($btn, false);
+							popup.failure('请求失败，请重试');
+						});
+					}, null, {
+						message: '当前站点跟随全局敏感词，保存后将创建站点独立敏感词（复制全局敏感词后修改），不影响全局敏感词。',
+						title: '创建站点独立敏感词',
+						okText: '继续保存'
 					});
 
 					return false;
