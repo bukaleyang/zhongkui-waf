@@ -24,6 +24,9 @@ _M.KEY_IP_GROUPS_WHITELIST = 'ipWhiteList'
 _M.KEY_IP_GROUPS_BLACKLIST = 'ipBlackList'
 _M.KEY_CAPTCHA_PREFIX = 'captcha:'
 _M.KEY_CAPTCHA_ACCESSTOKEN_REDIS_PREFIX = 'captcha_accesstoken:'
+-- 人机验证会话快照（后台列表）：Redis 记录键前缀与过期索引 ZSET 键
+_M.KEY_CAPTCHA_SESSION_PREFIX = 'captcha:session:'
+_M.KEY_CAPTCHA_SESSION_INDEX = 'captcha:sessions'
 
 -- 写入 attack_log 的内容上限默认值，可在 conf/system.json 的 logLimit 中覆盖
 -- 请求体：覆盖常见 JSON/表单/上传片段，避免单行过大
