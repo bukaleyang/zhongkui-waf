@@ -5,6 +5,7 @@ local config = require "config"
 local redis_cli = require "redis_cli"
 local constants = require "constants"
 local request = require "request"
+local captcha_session = require "captcha_session"
 local cjson = require "cjson"
 
 local concat = table.concat
@@ -25,6 +26,7 @@ local cjson_decode = cjson.decode
 local cjson_encode = cjson.encode
 
 local get_site_config = config.get_site_config
+local get_site_id = config.get_site_id
 local is_system_option_on = config.is_system_option_on
 local is_site_option_on = config.is_site_option_on
 local get_system_config = config.get_system_config
@@ -41,7 +43,21 @@ local function is_protection_mode()
 end
 
 -- 版本标记：用于线上确认部署的 captcha.lua 版本，配合 HTML 版本注释与失败日志 ver 字段
-local CAPTCHA_VERSION = "captcha.lua@1.13"
+local CAPTCHA_VERSION = "captcha.lua@1.14"
+
+-- 会话快照写入失败只记一次 ERR，不影响验证主流程
+local session_record_warned = false
+local function record_session(method, ...)
+    local ok, res, err = pcall(method, ...)
+    -- not_found/expired 属正常返回，无需告警
+    if ok and res == nil and err and err ~= "not_found" and err ~= "expired" then
+        ok = false
+    end
+    if not ok and not session_record_warned then
+        session_record_warned = true
+        ngx.log(ngx.ERR, "captcha session record failed: ", tostring(err or res))
+    end
+end
 
 -- 启动自检：核心共享字典缺失会直接导致 500 或验证全部失败，且静默难排查
 -- 字典由 nginx.conf http{} 中的 lua_shared_dict 声明（见 README.md）
@@ -54,6 +70,13 @@ if not is_system_option_on("redis") then
                 "' is MISSING -> add 'lua_shared_dict ", name,
                 " 10m;' to nginx.conf http{} block (see README.md)")
         end
+    end
+
+    -- 会话列表索引字典：缺失只影响后台「人机验证」列表，不影响验证流程
+    if not ngx.shared.dict_captcha_session then
+        ngx.log(ngx.ERR, "captcha startup check: shared dict 'dict_captcha_session' is missing",
+            " -> admin captcha session list disabled; add 'lua_shared_dict dict_captcha_session 10m;'",
+            " to nginx.conf http{} block (see README.md)")
     end
 end
 
@@ -755,6 +778,8 @@ local function js_challenge()
     local ua = ctx.ua
     local host = ctx.server_name
     local key_captcha = constants.KEY_CAPTCHA_PREFIX .. md5(ip .. ua .. host .. SECRET)
+    -- 会话快照 id：与 dict_captcha 中的会话键同源（md5(ip..ua..host..SECRET)）
+    local session_id = sub(key_captcha, len(constants.KEY_CAPTCHA_PREFIX) + 1)
     local key_cooldown = key_captcha .. ":cooldown"
     local key_served = key_captcha .. ":served"
     local key_serve_ip = constants.KEY_CAPTCHA_PREFIX .. "serve:" .. tostring(ip)
@@ -777,6 +802,9 @@ local function js_challenge()
 
         -- 该次失败是否计入升级计数（maxFailTimes）：评分判定时置位，下方失败计数块读取。
         local countable_fail = false
+        -- 会话快照字段：本次验证后的失败计数、是否触发冷却（记录到「人机验证」列表）
+        local final_fail_count = nil
+        local in_cooldown = false
 
         -- 排障字段：协议层失败（签名/时间窗）时记录具体原因
         local detail_protocol = nil
@@ -1032,7 +1060,9 @@ local function js_challenge()
                             -- 与统计指标 captcha_fail_times 无关（后者记录所有未通过的验证 POST）
                             if challenge_ok and countable_fail then
                                 local fails = store_incr(key_captcha, verify_window) or 0
+                                final_fail_count = tonumber(fails)
                                 if tonumber(fails) >= max_fail then
+                                    in_cooldown = true
                                     -- 超过最大失败次数：进入冷却期（冷却期内后续请求返回 429）；是否拉黑 IP 由规则表 autoIpBlock 控制（默认 OFF 不封禁）
                                     store_set(key_cooldown, 1, cooldown_seconds)
                                     store_del_many({ key_captcha, key_served })
@@ -1130,6 +1160,31 @@ local function js_challenge()
                     " ver=", CAPTCHA_VERSION,
                     " ip=", tostring(ip), " ua=", tostring(ua or ''))
             end
+        end
+
+        -- 记录会话快照（后台「人机验证」列表数据源）
+        if challenge_result.result == 'success' then
+            record_session(captcha_session.pass, session_id, {
+                fail_count = final_fail_count,
+                max_fail = max_fail,
+                score = challenge_result.score,
+            })
+        elseif in_cooldown then
+            record_session(captcha_session.cooldown, session_id, {
+                fail_count = final_fail_count,
+                max_fail = max_fail,
+                score = challenge_result.score,
+                reason = challenge_result.reason,
+                cooldown_seconds = cooldown_seconds,
+            })
+        else
+            record_session(captcha_session.update, session_id, {
+                last_result = challenge_result.result,
+                fail_count = final_fail_count,
+                max_fail = max_fail,
+                score = challenge_result.score,
+                reason = challenge_result.reason or '验证请求无效或已过期，请重新验证',
+            })
         end
 
         local data_json = cjson_encode(challenge_result)
@@ -1235,10 +1290,17 @@ local function js_challenge()
     -- 版本标记：便于从挑战页确认部署版本
     html = html .. "<!-- captcha:ver=" .. CAPTCHA_VERSION .. " -->"
 
-    -- 同一验证会话只计一次下发：pending 期间的页面/子资源请求与失败重试都不重复累加。
-    -- 冷却或出题频率超限的 429 不经过此处，不计入下发数。
+    -- 每个验证会话仅首次下发计数并写快照；429 与重试/刷新不重复写
     if store_add(key_served, verify_window) then
         ngx.ctx.is_captcha_serve = true
+        record_session(captcha_session.start, session_id, {
+            ip = ip,
+            host = host,
+            site_id = get_site_id(),
+            ua = ua,
+            max_fail = max_fail,
+            verify_window = verify_window,
+        })
     end
     ngx.print(html)
 

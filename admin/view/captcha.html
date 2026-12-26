@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
+		<title>人机验证</title>
+		<link href="../component/pear/css/pear.css" rel="stylesheet">
+		<link href="../css/auto-refresh.css" rel="stylesheet">
+		<style>
+			:root {--captcha-primary: #2d8cf0; --captcha-primary-soft: #ecf5ff; --captcha-all: #b3bfce;}
+			.captcha-card-head {box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; height: auto; min-height: 42px; padding: 6px 15px; line-height: 28px;}
+			.captcha-title {color: #333; font-size: 14px; line-height: 28px;}
+			.captcha-card-head .auto-refresh-bar {flex-wrap: wrap; justify-content: flex-end;}
+			.captcha-summary {display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;}
+			.captcha-stat {box-sizing: border-box; flex: 1 1 170px; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 62px; padding: 10px 16px; background: #fbfcfe; border: 1px solid #edf1f7; border-left: 3px solid #d2d2d2; border-radius: 2px; font-family: inherit; cursor: pointer; text-align: left; transition: box-shadow .15s, background .15s;}
+			.captcha-stat:hover {background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.06);}
+			.captcha-stat:focus-visible {outline: 2px solid var(--captcha-primary); outline-offset: 1px;}
+			.captcha-stat.is-active {background: var(--captcha-primary-soft); box-shadow: 0 0 0 1px var(--captcha-primary) inset;}
+			.captcha-stat-all {border-left-color: var(--captcha-all);}
+			.captcha-stat-all.is-active {border-left-color: var(--captcha-primary);}
+			.captcha-stat-pending {border-left-color: #2d8cf0;}
+			.captcha-stat-passed {border-left-color: #16b777;}
+			.captcha-stat-cooldown {border-left-color: #ff9b2f;}
+			.captcha-stat-main {display: flex; flex-direction: column; min-width: 0;}
+			.captcha-stat-label {display: inline-flex; align-items: center; color: #333; font-size: 14px; line-height: 20px; white-space: nowrap;}
+			.captcha-stat-sub {margin-top: 2px; color: #6b7280; font-size: 12px; line-height: 16px; white-space: nowrap;}
+			.captcha-stat-num {font-size: 24px; font-weight: 600; color: #222; line-height: 28px; font-variant-numeric: tabular-nums;}
+			.captcha-dot {display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: #8a94a6;}
+			.captcha-stat-all .captcha-dot {background: var(--captcha-all);}
+			.captcha-stat-all.is-active .captcha-dot {background: var(--captcha-primary);}
+			.captcha-stat-pending .captcha-dot {background: #2d8cf0;}
+			.captcha-stat-passed .captcha-dot {background: #16b777;}
+			.captcha-stat-cooldown .captcha-dot {background: #ff9b2f;}
+			.captcha-pill {display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; line-height: 22px; white-space: nowrap; background: #f2f4f7; color: #4b5563;}
+			.captcha-pill .captcha-dot {width: 6px; height: 6px; margin-right: 5px;}
+			.captcha-pill-pending {background: #eef6ff; color: #1677d2;}
+			.captcha-pill-pending .captcha-dot {background: #1e9fff;}
+			.captcha-pill-passed {background: #eafaf3; color: #0e9f6e;}
+			.captcha-pill-passed .captcha-dot {background: #16b777;}
+			.captcha-pill-cooldown {background: #fff5e6; color: #d97706;}
+			.captcha-pill-cooldown .captcha-dot {background: #ff9b2f;}
+			.captcha-table-wrap .layui-table-body .layui-table-cell {display: flex; align-items: center; height: 58px; line-height: 20px; padding: 8px 15px; white-space: normal; overflow: hidden; text-overflow: clip;}
+			.captcha-table-wrap .layui-table-body .layui-table-cell > div {flex: 1 1 auto; min-width: 0;}
+			.captcha-table-wrap .layui-table-body td[align="center"] .layui-table-cell {justify-content: center;}
+			.captcha-table-wrap .layui-table-header .layui-table-cell {height: 40px; line-height: 26px; padding-top: 7px; padding-bottom: 7px;}
+			.captcha-status-cell {display: flex; flex-direction: column; align-items: flex-start; gap: 2px;}
+			.captcha-countdown {color: #6b7280; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap;}
+			.captcha-ip-cell {line-height: 18px;}
+			.captcha-ip {display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font-family: Consolas, Menlo, Monaco, "Courier New", monospace; cursor: pointer; border-bottom: 1px dashed #c2c2c2;}
+			.captcha-ip:hover, .captcha-ip:focus {color: var(--captcha-primary); border-bottom-color: var(--captcha-primary); outline: none;}
+			.captcha-geo {display: block; margin-top: 2px; color: #6b7280; font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+			.captcha-verdict {display: flex; align-items: center; gap: 6px; min-width: 0;}
+			.captcha-score {flex: none; min-width: 44px; padding: 0 6px; border-radius: 2px; background: #f2f5fa; color: #3b4a5e; font-size: 12px; font-weight: 600; line-height: 22px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap;}
+			.captcha-reason {display: inline-block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;}
+			.captcha-fail-zero {color: #9ca3af;}
+			.captcha-fail-warn {color: #d97706; font-weight: 600;}
+			.captcha-fail-danger {color: #e53935; font-weight: 600;}
+			.captcha-time-cell {display: flex; flex-direction: column; justify-content: center; min-width: 0;}
+			.captcha-time-main {line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap;}
+			.captcha-time-sub {display: block; margin-top: 2px; color: #6b7280; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap;}
+			.captcha-site-cell {overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 20px;}
+			.captcha-op {padding: 0; border: 0; background: transparent; color: var(--captcha-primary); font-size: 13px; line-height: 20px; cursor: pointer;}
+			.captcha-op:hover {text-decoration: underline;}
+			.captcha-op:focus-visible {outline: 2px solid var(--captcha-primary); outline-offset: 2px;}
+			.captcha-muted {color: #9ca3af;}
+			.captcha-unavailable {margin-bottom: 10px; padding: 9px 14px; background: #fff7e6; border: 1px solid #ffe1a8; border-radius: 2px; color: #ad6800; font-size: 13px; line-height: 20px;}
+			.captcha-detail {padding: 16px 18px 14px; max-height: 74vh; overflow-y: auto;}
+			.captcha-detail-head {display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #f0f0f0;}
+			.captcha-detail-ip {color: #222; font-family: Consolas, Menlo, Monaco, "Courier New", monospace; font-size: 18px; font-weight: 600; line-height: 24px; word-break: break-all;}
+			.captcha-detail-geo {margin-top: 3px; color: #6b7280; font-size: 13px; line-height: 18px;}
+			.captcha-detail-state {display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none;}
+			.captcha-detail table {width: 100%; border-collapse: collapse; table-layout: fixed;}
+			.captcha-detail td {padding: 7px 8px; border-bottom: 1px solid #f0f0f0; font-size: 13px; line-height: 20px; vertical-align: top; word-break: break-all;}
+			.captcha-detail td:first-child {width: 92px; color: #6b7280; white-space: nowrap;}
+			.captcha-detail-ua {color: #4b5563; font-family: Consolas, Menlo, Monaco, "Courier New", monospace; font-size: 12px;}
+			.captcha-detail-actions {display: flex; align-items: center; gap: 10px; margin-top: 14px; flex-wrap: wrap;}
+			.captcha-detail .captcha-detail-btn {height: 30px; line-height: 28px; padding: 0 12px; font-size: 13px;}
+			.captcha-detail-hint {margin-top: 10px; color: #6b7280; font-size: 12px; line-height: 18px;}
+		</style>
+	</head>
+	<body class="pear-container">
+		<div class="layui-row">
+			<div class="layui-col-md12">
+				<div class="layui-card">
+					<div class="layui-card-header captcha-card-head">
+						<span class="captcha-title">人机验证</span>
+						<div class="layui-form auto-refresh-bar" lay-filter="captcha-auto-form">
+							<span id="captcha-last-update" class="auto-refresh-time">最后更新 --</span>
+							<span class="auto-refresh-label">自动刷新</span>
+							<div style="width: 96px;" title="自动刷新仅在第 1 页生效，打开详情时暂停">
+								<select id="captcha-auto-refresh" lay-filter="captcha-auto-refresh">
+									<option value="0" selected>关闭</option>
+									<option value="3">3 秒</option>
+									<option value="5">5 秒</option>
+									<option value="10">10 秒</option>
+									<option value="30">30 秒</option>
+								</select>
+							</div>
+						</div>
+					</div>
+					<div class="layui-card-body">
+						<div id="captcha-unavailable" class="captcha-unavailable" role="alert" style="display: none;"></div>
+						<div class="captcha-summary" role="group" aria-label="按验证状态筛选">
+							<button type="button" class="captcha-stat captcha-stat-all is-active" data-status="" aria-pressed="true" title="全部当前会话（受站点、IP 筛选影响，不受状态筛选影响）">
+								<span class="captcha-stat-main">
+									<span class="captcha-stat-label"><i class="captcha-dot"></i>全部</span>
+									<span class="captcha-stat-sub">当前快照</span>
+								</span>
+								<span class="captcha-stat-num" id="captcha-stat-all">0</span>
+							</button>
+							<button type="button" class="captcha-stat captcha-stat-pending" data-status="pending" aria-pressed="false" title="已下发挑战页、尚未完成验证的会话">
+								<span class="captcha-stat-main">
+									<span class="captcha-stat-label"><i class="captcha-dot"></i>验证中</span>
+									<span class="captcha-stat-sub">等待完成验证</span>
+								</span>
+								<span class="captcha-stat-num" id="captcha-stat-pending">0</span>
+							</button>
+							<button type="button" class="captcha-stat captcha-stat-passed" data-status="passed" aria-pressed="false" title="验证通过后保留 5 分钟，便于确认放行结果">
+								<span class="captcha-stat-main">
+									<span class="captcha-stat-label"><i class="captcha-dot"></i>已通过</span>
+									<span class="captcha-stat-sub">保留 5 分钟</span>
+								</span>
+								<span class="captcha-stat-num" id="captcha-stat-passed">0</span>
+							</button>
+							<button type="button" class="captcha-stat captcha-stat-cooldown" data-status="cooldown" aria-pressed="false" title="可计次失败达到上限后进入 60 秒冷却，期间拒绝验证">
+								<span class="captcha-stat-main">
+									<span class="captcha-stat-label"><i class="captcha-dot"></i>冷却中</span>
+									<span class="captcha-stat-sub">60 秒后可重试</span>
+								</span>
+								<span class="captcha-stat-num" id="captcha-stat-cooldown">0</span>
+							</button>
+						</div>
+						<div class="captcha-table-wrap">
+							<table id="id-table-captcha" lay-filter="filter-table-captcha"></table>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<script type="text/html" id="captcha_toolbar">
+			<form class="layui-form" id="captcha-toolbar" lay-filter="captcha-toolbar-form">
+				<div class="layui-row layui-col-space10">
+					<div class="layui-col-md3">
+						<select name="siteId" id="siteId" lay-search>
+							<option value="0">全部站点</option>
+						</select>
+					</div>
+					<div class="layui-col-md4">
+						<input type="text" name="ip" id="captcha-ip" value="" placeholder="IP（支持前缀，如 192.168.）" class="layui-input" lay-affix="clear" autocomplete="off" maxlength="64" />
+					</div>
+					<div class="pear-btn-container layui-col-md5" style="display: flex; gap: 10px;">
+						<button id="captcha-search-btn" class="pear-btn pear-btn-primary pear-btn-md" lay-submit lay-filter="captcha-search">查询</button>
+						<button type="reset" class="pear-btn pear-btn-md">重置</button>
+					</div>
+				</div>
+			</form>
+		</script>
+
+		<script src="../component/layui/layui.js"></script>
+		<script src="../component/pear/pear.js"></script>
+		<script src="../js/site.js"></script>
+		<script src="../js/auto-refresh.js"></script>
+		<script>
+			// 自定义高亮跟随 Pear 主题色
+			(function() {
+				function syncThemeColor() {
+					try {
+						var color = localStorage.getItem('theme-color-color');
+						var soft = localStorage.getItem('theme-color-second');
+						if (color) {
+							document.documentElement.style.setProperty('--captcha-primary', color);
+						}
+						if (soft) {
+							document.documentElement.style.setProperty('--captcha-primary-soft', soft);
+						}
+					} catch (e) {}
+				}
+				syncThemeColor();
+				window.addEventListener('storage', syncThemeColor);
+			})();
+
+			layui.use(['form', 'table', 'jquery', 'popup'], function() {
+				var table = layui.table;
+				var form = layui.form;
+				var popup = layui.popup;
+				var layer = layui.layer || window.layer;
+				var $ = layui.$;
+
+				var lastWhere = { siteId: '0', status: '', ip: '' };
+				var currentPage = 1;
+				var currentLimit = 10;
+				var toolbarInited = false;
+				var auto = null;
+				var detailData = null;
+				// 服务器与本机时钟差（秒）
+				var clockSkew = 0;
+				var latestMeta = { counts: { pending: 0, passed: 0, cooldown: 0 }, available: true, msg: '' };
+				var ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+				function esc(v) {
+					return String(v == null ? '' : v).replace(/[&<>"']/g, function(c) {
+						return ESC_MAP[c];
+					});
+				}
+
+				function hasScore(d) {
+					return !(d.score === null || d.score === undefined || d.score === '');
+				}
+
+				function failInfo(d) {
+					var count = Number(d.fail_count) || 0;
+					var max = Number(d.max_fail) || 0;
+					return {
+						count: count,
+						max: max,
+						text: max ? (count + ' / ' + max) : String(count)
+					};
+				}
+
+				function serverNow() {
+					return Math.floor(Date.now() / 1000 + clockSkew);
+				}
+
+				function formatRemaining(seconds) {
+					seconds = Math.max(0, Math.floor(seconds || 0));
+					var m = Math.floor(seconds / 60);
+					var s = seconds % 60;
+					return m + ':' + (s < 10 ? '0' + s : '' + s);
+				}
+
+				function statusText(status) {
+					if (status === 'pending') return '验证中';
+					if (status === 'passed') return '已通过';
+					if (status === 'cooldown') return '冷却中';
+					return status || '-';
+				}
+
+				function pillHtml(status) {
+					return '<span class="captcha-pill captcha-pill-' + esc(status) + '"><i class="captcha-dot"></i>' + esc(statusText(status)) + '</span>';
+				}
+
+				function countdownHtml(status, expireAt) {
+					if (!expireAt) {
+						return '';
+					}
+					return '<span class="captcha-countdown" data-status="' + esc(status) + '" data-expire="' + esc(expireAt) + '"></span>';
+				}
+
+				function statusHtml(d) {
+					return '<div class="captcha-status-cell">' + pillHtml(d.status) + countdownHtml(d.status, d.expire_at) + '</div>';
+				}
+
+				function refreshCountdowns() {
+					$('.captcha-countdown').each(function() {
+						var $el = $(this);
+						var expire = Number($el.attr('data-expire')) || 0;
+						var remain = expire - serverNow();
+						var prefix = $el.attr('data-status') === 'passed' ? '保留 ' : '剩余 ';
+						$el.text(remain > 0 ? (prefix + formatRemaining(remain)) : '即将结束');
+					});
+				}
+
+				function updateSummary() {
+					var counts = latestMeta.counts || {};
+					var pending = Number(counts.pending) || 0;
+					var passed = Number(counts.passed) || 0;
+					var cooldown = Number(counts.cooldown) || 0;
+					$('#captcha-stat-all').text(pending + passed + cooldown);
+					$('#captcha-stat-pending').text(pending);
+					$('#captcha-stat-passed').text(passed);
+					$('#captcha-stat-cooldown').text(cooldown);
+					$('.captcha-stat').each(function() {
+						var active = String($(this).attr('data-status') || '') === String(lastWhere.status || '');
+						$(this).toggleClass('is-active', active).attr('aria-pressed', active ? 'true' : 'false');
+					});
+					var $tip = $('#captcha-unavailable');
+					if (latestMeta.available === false) {
+						$tip.text(latestMeta.msg || '会话索引不可用').show();
+					} else {
+						$tip.text('').hide();
+					}
+				}
+
+				function copyText(text, okMsg) {
+					okMsg = okMsg || '已复制';
+					function fallback() {
+						var $ta = $('<textarea>').val(text).css({ position: 'fixed', top: '-9999px', left: '-9999px' }).appendTo('body');
+						$ta[0].select();
+						var ok = false;
+						try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+						$ta.remove();
+						if (ok) { popup.success(okMsg); } else { popup.failure('复制失败，请手动复制'); }
+					}
+					if (navigator.clipboard && window.isSecureContext) {
+						navigator.clipboard.writeText(text).then(function() {
+							popup.success(okMsg);
+						}, fallback);
+					} else {
+						fallback();
+					}
+				}
+
+				function failHtml(d) {
+					var info = failInfo(d);
+					var cls = 'captcha-fail-zero';
+					if (info.count > 0) {
+						cls = (info.max && info.count >= info.max) ? 'captcha-fail-danger' : 'captcha-fail-warn';
+					}
+					return '<span class="' + cls + '" title="可计次失败次数 / 上限，达上限进入 60 秒冷却">' + esc(info.text) + '</span>';
+				}
+
+				function verdictHtml(d) {
+					var hasReason = !!d.reason;
+					var score = hasScore(d);
+					if (!score && !hasReason) {
+						return '<span class="captcha-muted">-</span>';
+					}
+					var html = '<div class="captcha-verdict">';
+					if (score) {
+						html += '<span class="captcha-score" title="最近一次验证得分（满分 100，越高越可信）">' + esc(d.score) + ' 分</span>';
+					}
+					if (hasReason) {
+						html += '<span class="captcha-reason" title="' + esc(d.reason) + '">' + esc(d.reason) + '</span>';
+					}
+					html += '</div>';
+					return html;
+				}
+
+				function detailHtml(d) {
+					var geoText = esc(d.geo_text || '-') + (d.cc ? '（' + esc(d.cc) + '）' : '');
+					var scoreText = hasScore(d)
+						? (esc(d.score) + ' / 100 <span class="captcha-muted">高分更可信</span>')
+						: '<span class="captcha-muted">-</span>';
+					var siteText = esc(d.host || '-') + (d.site_id ? ' <span class="captcha-muted">（站点 ID ' + esc(d.site_id) + '）</span>' : '');
+					var rows = [
+						['站点', siteText],
+						['失败次数', esc(failInfo(d).text)],
+						['最近得分', scoreText],
+						['最近原因', d.reason ? esc(d.reason) : '<span class="captcha-muted">-</span>'],
+						['首次下发', esc(d.created_at_text || '-')],
+						['最近活动', esc(d.updated_at_text || '-')],
+						['最近验证', esc(d.verify_at_text || '-')],
+						['User-Agent', d.ua ? '<span class="captcha-detail-ua">' + esc(d.ua) + '</span>' : '<span class="captcha-muted">-</span>']
+					];
+					var html = '<div class="captcha-detail">';
+					html += '<div class="captcha-detail-head">';
+					html += '<div><div class="captcha-detail-ip">' + esc(d.ip || '-') + '</div><div class="captcha-detail-geo">' + geoText + '</div></div>';
+					html += '<div class="captcha-detail-state">' + pillHtml(d.status) + countdownHtml(d.status, d.expire_at) + '</div>';
+					html += '</div>';
+					html += '<table>';
+					for (var i = 0; i < rows.length; i++) {
+						html += '<tr><td>' + rows[i][0] + '</td><td>' + rows[i][1] + '</td></tr>';
+					}
+					html += '</table>';
+					html += '<div class="captcha-detail-actions">';
+					html += '<button type="button" class="pear-btn pear-btn-primary captcha-detail-btn" id="captcha-detail-copy-ip">复制 IP</button>';
+					html += '<button type="button" class="pear-btn captcha-detail-btn" id="captcha-detail-copy-all">复制会话信息</button>';
+					html += '</div>';
+					html += '<div class="captcha-detail-hint">完整浏览器遥测与扣分原因（reasons= / info=）见 error.log 的 captcha / captcha-pass 记录，可按 IP 检索。</div>';
+					html += '</div>';
+					return html;
+				}
+
+				function formatSessionText(d) {
+					var remain = Number(d.expire_at || 0) - serverNow();
+					var remainText = remain > 0 ? ((d.status === 'passed' ? '保留 ' : '剩余 ') + formatRemaining(remain)) : '即将结束';
+					return [
+						'人机验证会话',
+						'IP：' + (d.ip || '-'),
+						'地理位置：' + (d.geo_text || '-') + (d.cc ? '（' + d.cc + '）' : ''),
+						'站点：' + (d.host || '-') + (d.site_id ? '（站点 ID ' + d.site_id + '）' : ''),
+						'状态：' + statusText(d.status) + '（' + remainText + '）',
+						'失败次数：' + failInfo(d).text,
+						'最近得分：' + (hasScore(d) ? (d.score + ' / 100') : '-'),
+						'最近原因：' + (d.reason || '-'),
+						'首次下发：' + (d.created_at_text || '-'),
+						'最近活动：' + (d.updated_at_text || '-'),
+						'最近验证：' + (d.verify_at_text || '-'),
+						'User-Agent：' + (d.ua || '-')
+					].join('\n');
+				}
+
+				function initToolbar() {
+					if (toolbarInited) {
+						return;
+					}
+					if (!$('#captcha-toolbar').length) {
+						return;
+					}
+					toolbarInited = true;
+					form.render('select', 'captcha-toolbar-form');
+					loadSiteOptions($('#siteId'), function() {
+						$('#siteId').val(String(lastWhere.siteId || '0'));
+						form.render('select', 'captcha-toolbar-form');
+						bindSiteSearch($('#siteId'));
+					});
+				}
+
+				function applyFilter(where, page) {
+					lastWhere = where;
+					currentPage = page || 1;
+					updateSummary();
+					table.reloadData('id-table-captcha', {
+						where: lastWhere,
+						page: { curr: currentPage }
+					});
+				}
+
+				function reloadCurrent() {
+					if (!toolbarInited) {
+						return false;
+					}
+					table.reloadData('id-table-captcha', {
+						where: lastWhere,
+						page: { curr: currentPage }
+					});
+					return true;
+				}
+
+				table.render({
+					elem: '#id-table-captcha',
+					url: '/captcha/sessions/list',
+					where: lastWhere,
+					parseData: function(res) {
+						res = res || {};
+						if (res.now) {
+							clockSkew = Number(res.now) - Math.floor(Date.now() / 1000);
+						}
+						if (res.counts) {
+							latestMeta = {
+								counts: res.counts,
+								available: res.available !== false,
+								msg: res.msg || ''
+							};
+						}
+						if (res.limit) {
+							currentLimit = Number(res.limit) || currentLimit;
+						}
+						res.data = res.data && res.data.length ? res.data : [];
+						res.count = res.count || 0;
+						return res;
+					},
+					text: {
+						none: '暂无记录'
+					},
+					cols: [[
+						{ field: 'ip', title: '来源 IP / 地理位置', minWidth: 190, templet: function(d) {
+							var geo = d.geo_text && d.geo_text !== '-' ? d.geo_text : '未知位置';
+							var geoTitle = geo + (d.cc ? '（' + d.cc + '）' : '');
+							return '<div class="captcha-ip-cell"><span class="captcha-ip" data-ip="' + esc(d.ip) + '" title="点击复制 IP：' + esc(d.ip) + '" role="button" tabindex="0">' + esc(d.ip) + '</span><span class="captcha-geo" title="' + esc(geoTitle) + '">' + esc(geo) + '</span></div>';
+						} },
+						{ field: 'status', title: '状态', width: 126, templet: function(d) {
+							return statusHtml(d);
+						} },
+						{ field: 'reason', title: '最近判定（得分 / 原因）', minWidth: 200, templet: function(d) {
+							return verdictHtml(d);
+						} },
+						{ field: 'fail_count', title: '失败次数', width: 86, templet: function(d) {
+							return failHtml(d);
+						} },
+						{ field: 'host', title: '站点', minWidth: 140, templet: function(d) {
+							var html = esc(d.host || '-');
+							if (d.site_id) {
+								html += ' <span class="captcha-muted">#' + esc(d.site_id) + '</span>';
+							}
+							return '<div class="captcha-site-cell" title="' + esc((d.host || '-') + (d.site_id ? ' #' + d.site_id : '')) + '">' + html + '</div>';
+						} },
+						{ field: 'updated_at_text', title: '最近活动', width: 174, templet: function(d) {
+							var html = '<div class="captcha-time-cell"><span class="captcha-time-main">' + esc(d.updated_at_text || '-') + '</span>';
+							if (d.created_at_text) {
+								html += '<span class="captcha-time-sub">首次 ' + esc(d.created_at_text) + '</span>';
+							}
+							html += '</div>';
+							return html;
+						} },
+						{ fixed: 'right', title: '操作', width: 64, align: 'center', templet: function() {
+							return '<button type="button" class="captcha-op" lay-event="detail">详情</button>';
+						} }
+					]],
+					toolbar: '#captcha_toolbar',
+					page: true,
+					limits: [10, 20, 50, 100],
+					limit: 10,
+					done: function(res, curr, count) {
+						currentPage = curr || 1;
+						initToolbar();
+						updateSummary();
+						refreshCountdowns();
+						if (auto && res && res.code === 0) {
+							auto.markUpdated();
+						}
+						// 当前页为空时回退到最后一页
+						if (res && res.code === 0 && res.available !== false && count > 0 && currentPage > 1
+							&& (!res.data || res.data.length === 0)) {
+							var lastPage = Math.max(1, Math.ceil(count / currentLimit));
+							if (lastPage < currentPage) {
+								table.reloadData('id-table-captcha', {
+									where: lastWhere,
+									page: { curr: lastPage }
+								});
+							}
+						}
+					},
+					complete: function() {
+						if (auto) {
+							auto.finish();
+						}
+					}
+				});
+
+				auto = AutoRefresh.init({
+					$: $,
+					updated: '#captcha-last-update',
+					// 自动刷新仅对第 1 页生效
+					canRefresh: function() {
+						return toolbarInited && currentPage === 1;
+					},
+					refresh: function() {
+						return reloadCurrent();
+					}
+				});
+
+				form.on('select(captcha-auto-refresh)', function(data) {
+					var seconds = Number(data.value) || 0;
+					auto.setSeconds(seconds);
+					if (seconds > 0 && currentPage > 1) {
+						popup.failure('自动刷新仅在第 1 页生效，返回第 1 页后恢复刷新');
+					}
+				});
+				form.render('select', 'captcha-auto-form');
+				auto.setSeconds(Number($('#captcha-auto-refresh').val()) || 0);
+
+				// 每秒刷新倒计时，不发请求
+				setInterval(function() {
+					if (!document.hidden) {
+						refreshCountdowns();
+					}
+				}, 1000);
+
+				table.on('tool(filter-table-captcha)', function(obj) {
+					if (obj.event !== 'detail') {
+						return;
+					}
+					detailData = obj.data;
+					// 详情打开期间暂停自动刷新
+					if (auto) {
+						auto.pause();
+					}
+					layer.open({
+						type: 1,
+						title: '人机验证详情',
+						area: ['640px', 'auto'],
+						shadeClose: true,
+						content: detailHtml(obj.data),
+						success: function() {
+							refreshCountdowns();
+						},
+						end: function() {
+							detailData = null;
+							if (auto) {
+								auto.resume();
+							}
+						}
+					});
+				});
+
+				$(document).on('click', '.captcha-ip', function() {
+					var ip = $(this).attr('data-ip') || '';
+					if (ip) {
+						copyText(ip, '已复制 IP');
+					}
+				});
+
+				$(document).on('keydown', '.captcha-ip', function(e) {
+					if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 13 || e.keyCode === 32) {
+						e.preventDefault();
+						$(this).trigger('click');
+					}
+				});
+
+				$(document).on('click', '#captcha-detail-copy-ip', function() {
+					if (detailData && detailData.ip) {
+						copyText(detailData.ip, '已复制 IP');
+					}
+				});
+
+				$(document).on('click', '#captcha-detail-copy-all', function() {
+					if (detailData) {
+						copyText(formatSessionText(detailData), '已复制会话信息');
+					}
+				});
+
+				$(document).on('click', '.captcha-stat', function() {
+					var status = String($(this).attr('data-status') || '');
+					var siteId = $('#siteId').length ? ($('#siteId').val() || '0') : (lastWhere.siteId || '0');
+					var ip = $('#captcha-ip').length ? $.trim($('#captcha-ip').val() || '') : (lastWhere.ip || '');
+					applyFilter({ siteId: siteId, status: status, ip: ip }, 1);
+				});
+
+				form.on('submit(captcha-search)', function(data) {
+					// 查询时保持当前状态筛选
+					applyFilter({
+						siteId: data.field.siteId || '0',
+						status: lastWhere.status || '',
+						ip: $.trim(data.field.ip || '')
+					}, 1);
+					return false;
+				});
+
+				$(document).on('keydown', '#captcha-ip', function(e) {
+					if (e.key === 'Enter' || e.keyCode === 13) {
+						e.preventDefault();
+						$('#captcha-search-btn').trigger('click');
+					}
+				});
+
+				$(document).on('click', '#captcha-toolbar button[type="reset"]', function(e) {
+					e.preventDefault();
+					$('#siteId').val('0');
+					$('#captcha-ip').val('');
+					form.render('select', 'captcha-toolbar-form');
+					bindSiteSearch($('#siteId'));
+					applyFilter({ siteId: '0', status: '', ip: '' }, 1);
+				});
+			});
+		</script>
+	</body>
+</html>

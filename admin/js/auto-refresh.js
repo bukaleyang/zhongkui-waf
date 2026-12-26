@@ -37,14 +37,14 @@
 
 		function schedule(delay) {
 			clearTimer();
-			if (disposed || paused || !seconds) {
+			if (disposed || paused || !seconds || document.hidden) {
 				return;
 			}
 			timer = setTimeout(run, typeof delay === 'number' ? delay : seconds * 1000);
 		}
 
 		function finish() {
-			schedule(); // 同时清掉请求兜底定时器
+			schedule(); // 清掉请求兜底定时器并排下一次
 		}
 
 		function run() {
@@ -66,13 +66,13 @@
 				issued = false;
 			}
 			if (!issued) {
-				finish(); // 未真正发起请求时直接排下一次
+				finish();
 			}
 		}
 
 		function setSeconds(value) {
-			seconds = Number(value) || 0;
-			schedule(); // 0 会在 schedule 内停止调度
+			seconds = Math.max(0, Number(value) || 0);
+			schedule();
 		}
 
 		function markUpdated() {
@@ -83,7 +83,7 @@
 			if (document.hidden) {
 				clearTimer();
 			} else {
-				schedule(0); // 切回页面立即刷新一次
+				schedule(0);
 			}
 		});
 

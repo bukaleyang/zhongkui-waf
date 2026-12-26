@@ -21,6 +21,13 @@
 		"href": "view/ip-blocking.html"
 	},
 	{
+		"id": 8,
+		"title": "人机验证",
+		"icon": "layui-icon layui-icon-bot",
+		"type": 1,
+		"href": "view/captcha.html"
+	},
+	{
 		"id": 4,
 		"title": "防护站点",
 		"icon": "layui-icon layui-icon-website",
