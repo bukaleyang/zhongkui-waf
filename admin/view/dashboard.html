@@ -5,14 +5,39 @@
 		<title>数据统计</title>
 		<link rel="stylesheet" href="../component/pear/css/pear.css" />
 		<style>
-			.layui-form-radio>.lay-skin-tag,
-			.layui-form-checkbox>.lay-skin-tag {font-size: 14px; border-radius: 2px; padding: 3px 6px;}
-			.layui-form-checked>.lay-skin-tag,
-			.layui-form-radioed>.lay-skin-tag {color: #fff !important;}
-			.layui-form-radio:hover *, .layui-form-radioed, .layui-form-radioed>i {color: #ffffff !important;}
+			.layui-card-header {font-weight: 700;}
+			.region-filter {display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0;}
+			.region-filter-group {display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 4px; background: #f2f3f5;}
+			.region-filter .layui-form-radio {margin: 0; padding: 0;}
+			.region-filter .layui-form-radio>.lay-skin-tag {font-size: 13px; line-height: 18px; padding: 3px 10px; border-radius: 3px; color: #666;}
+			.region-filter .layui-form-radio:hover>.lay-skin-tag {background-color: rgba(0, 0, 0, .06);}
+			.region-filter .layui-form-radioed>.lay-skin-tag {color: #fff; background-color: #36b368;}
+			.rank-list .rank-item {padding: 6px 0;}
+			.rank-list .rank-line {display: flex; align-items: baseline; justify-content: space-between; gap: 8px;}
+			.rank-list .rank-name {overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+			.rank-list .rank-value {font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums;}
+			.rank-list .layui-progress {margin-top: 4px;}
 			#traffic, #attackType, #china {position: relative;}
 			.chart-empty {position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: none; align-items: center; justify-content: center; color: #999; font-size: 14px; pointer-events: none;}
 			.empty-tip {padding: 20px 0; text-align: center; color: #999; font-size: 14px;}
+			#topAttackIp .top-ip-table {width: 100%; border-collapse: collapse; table-layout: fixed;}
+			#topAttackIp .top-ip-table td {padding: 0.35rem 0.3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;}
+			#topAttackIp .top-ip-table td:first-child {padding-left: 0;}
+			#topAttackIp .top-ip-table td:last-child {padding-right: 0;}
+			#topAttackIp .top-ip-table tr:hover td {background: #f7f9fc;}
+			#topAttackIp .top-ip-rank-cell {width: 1.75rem; text-align: center;}
+			#topAttackIp .top-ip-rank {display: inline-block; width: 1.25rem; height: 1.25rem; line-height: 1.25rem; border-radius: 50%; background: #f2f2f2; color: #666; font-size: 0.75rem; text-align: center;}
+			#topAttackIp tr:nth-child(-n+3) .top-ip-rank {background: #ff5722; color: #fff;}
+			#topAttackIp .top-ip-link-cell {width: 42%;}
+			#topAttackIp .top-ip-link {display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1e9fff; cursor: pointer;}
+			#topAttackIp .top-ip-location {color: #999; font-size: 0.86em;}
+			#topAttackIp .top-ip-count {width: 22%; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums;}
+			.dashboard-filter-select {width: 100%; margin: 0;}
+			#topAttackIp {min-height: 400px; display: flex; flex-direction: column;}
+			#topAttackIp .empty-tip {margin: auto 0;}
+			@media screen and (max-width: 767px) {
+				#traffic, #attackType, #china, #topAttackIp {min-height: 300px !important;}
+			}
 		</style>
 	</head>
 	<body class="pear-container">
@@ -22,15 +47,15 @@
 					<div class="layui-card-body" style="padding: 10px 20px;">
 						<form class="layui-form">
 							<div class="layui-row layui-col-space10">
-								<div class="layui-col-md2">
-									<div class="layui-input-inline" style="width: calc(100% - 13.333px); margin-right: 0;">
+								<div class="layui-col-xs12 layui-col-sm6 layui-col-md2">
+									<div class="layui-input-inline dashboard-filter-select">
 										<select name="siteId" id="siteId" lay-filter="site_filter" lay-search>
 											<option value="0">全部站点</option>
 										</select>
 									</div>
 								</div>
-								<div class="layui-col-md2">
-									<div class="layui-input-inline" style="width: 160px; margin-right: 0; margin-left: -13.333px;">
+								<div class="layui-col-xs12 layui-col-sm6 layui-col-md2">
+									<div class="layui-input-inline dashboard-filter-select">
 										<select name="range" id="range" lay-filter="range_filter">
 											<option value="today">今天</option>
 											<option value="7d">近 7 天</option>
@@ -45,34 +70,20 @@
 			</div>
 		</div>
 		<div class="layui-row layui-col-space10">
-			<div class="layui-col-md2">
+			<div class="layui-col-xs12 layui-col-sm4 layui-col-md2">
 				<div class="layui-card">
 					<div class="layui-card-body">
-						<div class="layui-row layui-padding-1">
-							<div class="layui-col-md12">
-								<div>请求次数</div>
-							</div>
-						</div>
-						<div class="layui-row layui-padding-1">
-							<div class="layui-col-md12 layui-font-24">
-								<div id="request_times">0</div>
-							</div>
-						</div>
+						<div class="layui-padding-1">请求次数</div>
+						<div class="layui-padding-1 layui-font-24" id="request_times">0</div>
 					</div>
 				</div>
 			</div>
-			<div class="layui-col-md6">
+			<div class="layui-col-xs12 layui-col-sm8 layui-col-md6">
 				<div class="layui-card">
 					<div class="layui-card-body">
+						<div class="layui-padding-1">拦截次数</div>
 						<div class="layui-row">
-							<div class="layui-col-md12 layui-padding-1">
-								<div>拦截次数</div>
-							</div>
-						</div>
-						<div class="layui-row">
-							<div class="layui-col-md3 layui-padding-1 layui-font-24">
-								<div id="block_times">0</div>
-							</div>
+							<div class="layui-col-md3 layui-col-xs3 layui-padding-1 layui-font-24" id="block_times">0</div>
 							<div class="layui-col-md9 layui-col-xs9 layui-padding-1 layui-font-14">
 								<div class="layui-row">
 									<div class="layui-col-md6 layui-col-xs6">攻击阻断：<span id="block_times_attack">0</span></div>
@@ -83,18 +94,12 @@
 					</div>
 				</div>
 			</div>
-			<div class="layui-col-md4">
+			<div class="layui-col-xs12 layui-col-sm12 layui-col-md4">
 				<div class="layui-card">
 					<div class="layui-card-body">
+						<div class="layui-padding-1">人机验证次数</div>
 						<div class="layui-row">
-							<div class="layui-col-md12 layui-padding-1">
-								<div>人机验证次数</div>
-							</div>
-						</div>
-						<div class="layui-row">
-							<div class="layui-col-md3 layui-col-xs3 layui-padding-1 layui-font-24">
-								<div id="captcha_serve_times">0</div>
-							</div>
+							<div class="layui-col-md3 layui-col-xs3 layui-padding-1 layui-font-24" id="captcha_serve_times">0</div>
 							<div class="layui-col-md9 layui-col-xs9 layui-padding-1 layui-font-14">
 								<div class="layui-row">
 									<div class="layui-col-md6 layui-col-xs6">通过：<span id="captcha_pass_times">0</span></div>
@@ -111,59 +116,27 @@
 				<div class="layui-card">
 					<div class="layui-card-body">
 						<div class="layui-row layui-col-space20">
-							<div class="layui-col-md6">
+							<div class="layui-col-xs12 layui-col-md6">
 								<div class="layui-row">
-									<div class="layui-col-md6">
-										<div class="layui-row layui-padding-1">
-											<div class="layui-col-md12">
-												<div>4xx错误次数</div>
-											</div>
-										</div>
-										<div class="layui-row layui-padding-1">
-											<div class="layui-col-md12 layui-font-24">
-												<div id="http4xx">0</div>
-											</div>
-										</div>
+									<div class="layui-col-xs6 layui-col-md6">
+										<div class="layui-padding-1">4xx错误次数</div>
+										<div class="layui-padding-1 layui-font-24" id="http4xx">0</div>
 									</div>
-									<div class="layui-col-md6">
-										<div class="layui-row layui-padding-1">
-											<div class="layui-col-md12">
-												<div>4xx错误率</div>
-											</div>
-										</div>
-										<div class="layui-row layui-padding-1">
-											<div class="layui-col-md12 layui-font-24">
-												<div id="http4xxPercent">0%</div>
-											</div>
-										</div>
+									<div class="layui-col-xs6 layui-col-md6">
+										<div class="layui-padding-1">4xx错误率</div>
+										<div class="layui-padding-1 layui-font-24" id="http4xxPercent">0%</div>
 									</div>
 								</div>
 							</div>
-							<div class="layui-col-md6">
+							<div class="layui-col-xs12 layui-col-md6">
 								<div class="layui-row">
-									<div class="layui-col-md6">
-										<div class="layui-row layui-padding-1">
-											<div class="layui-col-md12">
-												<div>5xx错误次数</div>
-											</div>
-										</div>
-										<div class="layui-row layui-padding-1">
-											<div class="layui-col-md12 layui-font-24">
-												<div id="http5xx">0</div>
-											</div>
-										</div>
+									<div class="layui-col-xs6 layui-col-md6">
+										<div class="layui-padding-1">5xx错误次数</div>
+										<div class="layui-padding-1 layui-font-24" id="http5xx">0</div>
 									</div>
-									<div class="layui-col-md6">
-										<div class="layui-row layui-padding-1">
-											<div class="layui-col-md12">
-												<div>5xx错误率</div>
-											</div>
-										</div>
-										<div class="layui-row layui-padding-1">
-											<div class="layui-col-md12 layui-font-24">
-												<div id="http5xxPercent">0%</div>
-											</div>
-										</div>
+									<div class="layui-col-xs6 layui-col-md6">
+										<div class="layui-padding-1">5xx错误率</div>
+										<div class="layui-padding-1 layui-font-24" id="http5xxPercent">0%</div>
 									</div>
 								</div>
 							</div>
@@ -173,15 +146,17 @@
 			</div>
 		</div>
 		<div class="layui-row layui-col-space10">
-			<div class="layui-col-md6">
+			<div class="layui-col-xs12 layui-col-md8">
 				<div class="layui-card">
+					<div class="layui-card-header">流量统计</div>
 					<div class="layui-card-body">
 						<div id="traffic" style="min-height:400px;"></div>
 					</div>
 				</div>
 			</div>
-			<div class="layui-col-md6">
+			<div class="layui-col-xs12 layui-col-md4">
 				<div class="layui-card">
+					<div class="layui-card-header">攻击类型统计</div>
 					<div class="layui-card-body">
 						<div id="attackType" style="min-height:400px;"></div>
 					</div>
@@ -189,34 +164,58 @@
 			</div>
 		</div>
 		<div class="layui-row layui-col-space10">
-			<div class="layui-col-md12">
+			<div class="layui-col-xs12 layui-col-md8">
 				<div class="layui-card">
+					<div class="layui-card-header">请求来源地区</div>
 					<div class="layui-card-body">
 						<div class="layui-row">
-							<div class="layui-col-md8">
+							<div class="layui-col-xs12 layui-col-md8">
 								<div id="china" style="min-height:400px;"></div>
 							</div>
-							<div class="layui-col-md4">
-								<div class="layui-row layui-form">
-									<div class="layui-col-md4">
-										<input type="radio" name="regionType" value="1" lay-filter="radio_filter_region" lay-skin="none" checked>
-										<div lay-radio class="lay-skin-tag theme-color">世界</div>
-										<input type="radio" name="regionType" value="2" lay-filter="radio_filter_region" lay-skin="none">
-										<div lay-radio class="lay-skin-tag theme-color">中国</div>
-									</div>
-									<div class="layui-col-md4" style="text-align: right;">
-										<input type="radio" name="trafficType" value="1" lay-filter="radio_filter_traffic" lay-skin="none" checked>
-										<div lay-radio class="lay-skin-tag theme-color">访问</div>
-										<input type="radio" name="trafficType" value="2" lay-filter="radio_filter_traffic" lay-skin="none">
-										<div lay-radio class="lay-skin-tag theme-color">拦截</div>
-									</div>
-									<div class="layui-col-md4"></div>
+							<div class="layui-col-xs12 layui-col-md4">
+								<div class="layui-form region-filter">
+									<div class="region-filter-group">
+									<input type="radio" name="regionType" value="1" lay-skin="none" checked>
+									<div lay-radio class="lay-skin-tag">世界</div>
+									<input type="radio" name="regionType" value="2" lay-skin="none">
+									<div lay-radio class="lay-skin-tag">中国</div>
 								</div>
-								<div class="layui-row">
-									<div class="layui-col-md12" id="rank"></div>
+								<div class="region-filter-group">
+									<input type="radio" name="trafficType" value="1" lay-skin="none" checked>
+									<div lay-radio class="lay-skin-tag">访问</div>
+									<input type="radio" name="trafficType" value="2" lay-skin="none">
+									<div lay-radio class="lay-skin-tag">拦截</div>
 								</div>
 							</div>
+							<div class="rank-list" id="rank"></div>
+							</div>
 						</div>
+					</div>
+				</div>
+			</div>
+			<div class="layui-col-xs12 layui-col-md4">
+				<div class="layui-card">
+					<div class="layui-card-header">攻击来源 IP</div>
+					<div class="layui-card-body">
+						<div id="topAttackIp"></div>
+					</div>
+				</div>
+			</div>
+		</div>
+		<div class="layui-row layui-col-space10">
+			<div class="layui-col-xs12 layui-col-md6">
+				<div class="layui-card">
+					<div class="layui-card-header">访问域名</div>
+					<div class="layui-card-body">
+						<div class="rank-list" id="visitDomainRank"></div>
+					</div>
+				</div>
+			</div>
+			<div class="layui-col-xs12 layui-col-md6">
+				<div class="layui-card">
+					<div class="layui-card-header">攻击域名</div>
+					<div class="layui-card-body">
+						<div class="rank-list" id="attackDomainRank"></div>
 					</div>
 				</div>
 			</div>
@@ -233,12 +232,13 @@
 				var form = layui.form;
 				var layer = layui.layer;
 				var popup = layui.popup;
-				let echarts = layui.echarts;
+				var echarts = layui.echarts;
 				var laytpl = layui.laytpl;
 				var element = layui.element;
 
 				var worldData = [];
 				var chinaData = [];
+				var mysqlDisabled = false;
 				var trafficGranularity = 'hour';
 				var mapEl = document.getElementById('china');
 				var mapChart = echarts.init(mapEl);
@@ -249,17 +249,31 @@
 				// 排行模板只编译一次，避免每次刷新重新编译
 				var rankTpl = laytpl([
 					'{{# var max = d.max > 0 ? d.max : 1; layui.each(d.list, function(index, item){',
-					'if(index>6){return;}',
+					'if(index >= d.limit){return;}',
 					'var percent = item.value*100/max;',
 					'}}',
-					'<div class="layui-row layui-padding-1">',
-					'<div class="layui-col-md4">{{= item.name}}</div>',
-					'<div class="layui-col-md4" style="text-align: right;">{{= item.display}}</div>',
+					'<div class="rank-item">',
+					'<div class="rank-line">',
+					'<span class="rank-name" title="{{= item.name}}">{{= item.name}}</span>',
+					'<span class="rank-value">{{= item.display}}</span>',
 					'</div>',
-					'<div class="layui-row layui-padding-1">',
-					'<div class="layui-col-md8"><div class="layui-progress" lay-filter="progress"><div class="layui-progress-bar" lay-percent="{{= percent}}%"></div></div></div>',
+					'<div class="layui-progress" lay-filter="progress"><div class="layui-progress-bar" lay-percent="{{= percent}}%"></div></div>',
 					'</div>',
 					'{{# }); }}'
+				].join(''));
+
+				// 攻击来源 IP 排行模板，IP 点击跳转攻击事件页按该 IP 筛选，最近攻击时间悬停攻击次数时提示
+				var topAttackIpTpl = laytpl([
+					'<table class="top-ip-table"><tbody>',
+					'{{# layui.each(d.list, function(index, item) { }}',
+					'<tr>',
+					'<td class="top-ip-rank-cell"><span class="top-ip-rank">{{= index + 1 }}</span></td>',
+					'<td class="top-ip-link-cell"><a href="javascript:;" class="top-ip-link" data-ip="{{= item.ip }}" title="{{= item.ip }}">{{= item.ip }}</a></td>',
+					'<td class="top-ip-location" title="{{= item.location || \'-\' }}">{{= item.location || \'-\' }}</td>',
+					'<td class="top-ip-count" title="最近攻击时间：{{= item.last_attack_time }}">{{= item.display }} 次</td>',
+					'</tr>',
+					'{{# }); }}',
+					'</tbody></table>'
 				].join(''));
 
 				// 统计数字统一用千分位展示
@@ -280,6 +294,51 @@
 					tip.css('display', empty ? 'flex' : 'none');
 				}
 
+				function emptyTipHtml(mysqlDisabled) {
+					return '<div class="empty-tip">' + (mysqlDisabled ? '未开启 MySQL，暂无数据' : '暂无数据') + '</div>';
+				}
+
+				function renderTopAttackIp(list, mysqlDisabled) {
+					var container = $('#topAttackIp');
+					if (!list.length) {
+						container.html(emptyTipHtml(mysqlDisabled));
+						return;
+					}
+					var rows = list.map(function(item) {
+						return {
+							ip: item.ip || '',
+							location: item.location || '',
+							display: formatCount(item.attack_times),
+							last_attack_time: item.last_attack_time || ''
+						};
+					});
+					topAttackIpTpl.render({list: rows}, function(htmlStr) {
+						container.html(htmlStr);
+					});
+				}
+
+				function renderDomainRank(target, list, mysqlDisabled) {
+					var container = $(target);
+					if (!list.length) {
+						container.html(emptyTipHtml(mysqlDisabled));
+						return;
+					}
+					var max = list.reduce(function(current, item) {
+						return Math.max(current, Number(item.value) || 0);
+					}, 0);
+					var rows = list.map(function(item) {
+						return {
+							name: item.server_name || '',
+							value: Number(item.value) || 0,
+							display: formatCount(item.value)
+						};
+					});
+					rankTpl.render({list: rows, max: max, limit: 10}, function(htmlStr) {
+						container.html(htmlStr);
+						element.render('progress', 'progress');
+					});
+				}
+
 				function updateMapData() {
 					var sourceData = [];
 					var convertedData = [];
@@ -297,7 +356,7 @@
 					}
 
 					if (trafficType == 1) {
-						sourceData = sourceData.filter(obj => obj.request_times > 0);
+						sourceData = sourceData.filter(function(obj) { return obj.request_times > 0; });
 						convertedData = sourceData.map(function(item) {
 							return {
 								name: item.name_cn,
@@ -305,7 +364,7 @@
 							};
 						});
 					} else if (trafficType == 2) {
-						sourceData = sourceData.filter(obj => obj.block_times > 0);
+						sourceData = sourceData.filter(function(obj) { return obj.block_times > 0; });
 						convertedData = sourceData.map(function(item) {
 							return {
 								name: item.name_cn,
@@ -314,14 +373,16 @@
 						});
 					}
 
-					convertedData = convertedData.sort((a, b) => b.value - a.value);
+					convertedData = convertedData.sort(function(a, b) {
+						return b.value - a.value;
+					});
 
-					const maxTimes = convertedData.reduce((max, obj) => {
+					var maxTimes = convertedData.reduce(function(max, obj) {
 						return Math.max(max, obj.value);
 					}, 0);
 
 					if (convertedData.length === 0) {
-						$('#rank').html('<div class="empty-tip">暂无数据</div>');
+						$('#rank').html(emptyTipHtml(mysqlDisabled));
 					} else {
 						var rankData = convertedData.map(function(item) {
 							return {
@@ -330,10 +391,10 @@
 								display: formatCount(item.value)
 							};
 						});
-						rankTpl.render({list: rankData, max: maxTimes}, function(htmlStr) {
+						rankTpl.render({list: rankData, max: maxTimes, limit: 7}, function(htmlStr) {
 							$('#rank').html(htmlStr);
+							element.render('progress', 'progress');
 						});
-						element.render('progress', 'progress');
 					}
 
 					setChartEmpty(mapEl, convertedData.length === 0);
@@ -343,7 +404,6 @@
 						mapChart.setOption({
 							tooltip: mapBaseOption.tooltip,
 							visualMap: $.extend({}, mapBaseOption.visualMap, {max: maxTimes < 100 ? 100 : maxTimes}),
-							title: mapBaseOption.title,
 							series: $.extend({}, mapBaseOption.series, {name: '请求来源地区', mapType: mapType, data: convertedData})
 						});
 					}
@@ -358,7 +418,7 @@
 							trigger: 'item',
 							formatter: function (params) {
 								var name = params.name;
-								return name + ': ' + (params.value ? params.value : 0);
+								return name + ': ' + (params.value || 0);
 							}
 						},
 						visualMap: {
@@ -385,24 +445,14 @@
 							text: ['', ''],
 							orient: 'horizontal'
 						},
-						title: {
-							left: 'left',
-							top: 10,
-							text: '请求来源地区'
-						},
 						series: {
 							name: '请求来源地区',
-							type: 'map', // 图表类型为地图
-							mapType: 'world', // 地图类型为上面注册的类型
-							roam: false, // 是否开启鼠标缩放和平移漫游
-							label: {
-								show: false, // 是否显示省份标签
-							},
+							type: 'map',
+							mapType: 'world',
+							roam: false,
+							label: {show: false},
 							itemStyle: {
-								normal: {
-									areaColor: '#eeeeee', // 非选中时默认区域颜色，这里可以根据需要设置
-									borderColor: '#2f363c' // 区域边框颜色
-								}
+								normal: {areaColor: '#eeeeee', borderColor: '#2f363c'}
 							},
 							nameMap: {"Afghanistan":"阿富汗","Singapore":"新加坡","Angola":"安哥拉","Albania":"阿尔巴尼亚","United Arab Emirates":"阿联酋","Argentina":"阿根廷","Armenia":"亚美尼亚","French Southern and Antarctic Lands":"法属南半球和南极领地","Australia":"澳大利亚","Austria":"奥地利","Azerbaijan":"阿塞拜疆","Burundi":"布隆迪","Belgium":"比利时","Benin":"贝宁","Burkina Faso":"布基纳法索","Bangladesh":"孟加拉国","Bulgaria":"保加利亚","The Bahamas":"巴哈马","Bosnia and Herzegovina":"波斯尼亚和黑塞哥维那","Belarus":"白俄罗斯","Belize":"伯利兹","Bermuda":"百慕大","Bolivia":"玻利维亚","Brazil":"巴西","Brunei":"文莱","Bhutan":"不丹","Botswana":"博茨瓦纳","Central African Republic":"中非共和国","Canada":"加拿大","Switzerland":"瑞士","Chile":"智利","China":"中国","Côte d'Ivoire":"科特迪瓦","Ivory Coast":"象牙海岸","Cameroon":"喀麦隆","Dem. Rep. Congo":"刚果民主共和国","Republic of the Congo":"刚果共和国","Colombia":"哥伦比亚","Costa Rica":"哥斯达黎加","Cuba":"古巴","Northern Cyprus":"北塞浦路斯","Cyprus":"塞浦路斯","Czech Republic":"捷克共和国","Germany":"德国","Djibouti":"吉布提","Denmark":"丹麦","Dominican Republic":"多明尼加共和国","Algeria":"阿尔及利亚","Ecuador":"厄瓜多尔","Egypt":"埃及","Eritrea":"厄立特里亚","Spain":"西班牙","Estonia":"爱沙尼亚","Ethiopia":"埃塞俄比亚","Finland":"芬兰","Fiji":"斐","Falkland Islands":"福克兰群岛","France":"法国","Gabon":"加蓬","United Kingdom":"英国","Georgia":"格鲁吉亚","Ghana":"加纳","Guinea":"几内亚","Gambia":"冈比亚","Guinea Bissau":"几内亚比绍","Greece":"希腊","Greenland":"格陵兰","Guatemala":"危地马拉","French Guiana":"法属圭亚那","Guyana":"圭亚那","Honduras":"洪都拉斯","Croatia":"克罗地亚","Haiti":"海地","Hungary":"匈牙利","Indonesia":"印度尼西亚","India":"印度","Ireland":"爱尔兰","Iran":"伊朗","Iraq":"伊拉克","Iceland":"冰岛","Israel":"以色列","Italy":"意大利","Jamaica":"牙买加","Jordan":"约旦","Japan":"日本","Kazakhstan":"哈萨克斯坦","Kenya":"肯尼亚","Kyrgyzstan":"吉尔吉斯斯坦","Cambodia":"柬埔寨","Kosovo":"科索沃","Kuwait":"科威特","Laos":"老挝","Lebanon":"黎巴嫩","Liberia":"利比里亚","Libya":"利比亚","Sri Lanka":"斯里兰卡","Lesotho":"莱索托","Lithuania":"立陶宛","Luxembourg":"卢森堡","Latvia":"拉脱维亚","Morocco":"摩洛哥","Moldova":"摩尔多瓦","Madagascar":"马达加斯加","Mexico":"墨西哥","Macedonia":"马其顿","Mali":"马里","Myanmar":"缅甸","Montenegro":"黑山","Mongolia":"蒙古","Mozambique":"莫桑比克","Mauritania":"毛里塔尼亚","Malawi":"马拉维","Malaysia":"马来西亚","Namibia":"纳米比亚","New Caledonia":"新喀里多尼亚","Niger":"尼日尔","Nigeria":"尼日利亚","Nicaragua":"尼加拉瓜","Netherlands":"荷兰","Norway":"挪威","Nepal":"尼泊尔","New Zealand":"新西兰","Oman":"阿曼","Pakistan":"巴基斯坦","Panama":"巴拿马","Peru":"秘鲁","Philippines":"菲律宾","Papua New Guinea":"巴布亚新几内亚","Poland":"波兰","Puerto Rico":"波多黎各","North Korea":"北朝鲜","Portugal":"葡萄牙","Paraguay":"巴拉圭","Qatar":"卡塔尔","Romania":"罗马尼亚","Russia":"俄罗斯","Rwanda":"卢旺达","Western Sahara":"西撒哈拉","Saudi Arabia":"沙特阿拉伯","Sudan":"苏丹","South Sudan":"南苏丹","Senegal":"塞内加尔","Solomon Islands":"所罗门群岛","Sierra Leone":"塞拉利昂","El Salvador":"萨尔瓦多","Somaliland":"索马里兰","Somalia":"索马里","Republic of Serbia":"塞尔维亚","Suriname":"苏里南","Slovakia":"斯洛伐克","Slovenia":"斯洛文尼亚","Sweden":"瑞典","Swaziland":"斯威士兰","Syria":"叙利亚","Chad":"乍得","Togo":"多哥","Thailand":"泰国","Tajikistan":"塔吉克斯坦","Turkmenistan":"土库曼斯坦","East Timor":"东帝汶","Trinidad and Tobago":"特里尼达和多巴哥","Tunisia":"突尼斯","Turkey":"土耳其","United Republic of Tanzania":"坦桑尼亚","Uganda":"乌干达","Ukraine":"乌克兰","Uruguay":"乌拉圭","United States":"美国","Uzbekistan":"乌兹别克斯坦","Venezuela":"委内瑞拉","Vietnam":"越南","Vanuatu":"瓦努阿图","West Bank":"西岸","Yemen":"也门","South Africa":"南非","Zambia":"赞比亚","Korea":"韩国","Tanzania":"坦桑尼亚","Zimbabwe":"津巴布韦","Congo":"刚果","Central African Rep.":"中非","Serbia":"塞尔维亚","Bosnia and Herz.":"波黑","Czech Rep.":"捷克","W. Sahara":"西撒哈拉","Lao PDR":"老挝","Dem. Rep. Korea":"朝鲜","Falkland Is.":"福克兰群岛","Timor-Leste":"东帝汶","Solomon Is.":"所罗门群岛","Palestine":"巴勒斯坦","N. Cyprus":"北塞浦路斯","Aland":"奥兰群岛","Fr. S. Antarctic Lands":"法属南半球和南极陆地","Mauritius":"毛里求斯","Comoros":"科摩罗","Eq. Guinea":"赤道几内亚","Guinea-Bissau":"几内亚比绍","Dominican Rep.":"多米尼加","Saint Lucia":"圣卢西亚","Dominica":"多米尼克","Antigua and Barb.":"安提瓜和巴布达","U.S. Virgin Is.":"美国原始岛屿","Montserrat":"蒙塞拉特","Grenada":"格林纳达","Barbados":"巴巴多斯","Samoa":"萨摩亚","Bahamas":"巴哈马","Cayman Is.":"开曼群岛","Faeroe Is.":"法罗群岛","IsIe of Man":"马恩岛","Malta":"马耳他共和国","Jersey":"泽西","Cape Verde":"佛得角共和国","Turks and Caicos Is.":"特克斯和凯科斯群岛","St. Vin. and Gren.":"圣文森特和格林纳丁斯"},
 							data: []
@@ -440,11 +490,6 @@
 					dataset: {
 						source: []
 					},
-					title: {
-						left: 'left',
-						top: 10,
-						text: '流量统计'
-					},
 					toolbox: {
 						feature: {
 							saveAsImage: {}
@@ -465,9 +510,7 @@
 							}
 						}
 					},
-					yAxis: {
-						name: '',
-					},
+					yAxis: {},
 					series: [
 						{
 							name: '请求次数',
@@ -513,11 +556,6 @@
 							var name = getAttackTypeText(params.name);
 							return name + ': ' + params.value + ' ' + params.percent + '%'
 						}
-					},
-					title: {
-						left: 'left',
-						top: 10,
-						text: '攻击类型统计',
 					},
 					toolbox: {
 						feature: {
@@ -612,6 +650,7 @@
 
 						// 未开启 MySQL 时历史范围不可用，禁用并回到今天；MySQL 恢复后重新启用
 						var rangeDisabled = data.mysql === false;
+						mysqlDisabled = rangeDisabled;
 						var rangeStateChanged = false;
 						if (rangeDisabled !== rangeOptionsDisabled) {
 							rangeOptionsDisabled = rangeDisabled;
@@ -635,30 +674,24 @@
 							return;
 						}
 
-						var http4xx = wafStatus.http4xx ? wafStatus.http4xx : 0;
-						var http5xx = wafStatus.http5xx ? wafStatus.http5xx : 0;
-						var request_times = wafStatus.request_times ? wafStatus.request_times : 0;
-						var block_times = wafStatus.block_times ? wafStatus.block_times : 0;
-						var block_times_attack = wafStatus.block_times_attack ? wafStatus.block_times_attack : 0;
-						var captcha_serve_times = wafStatus.captcha_serve_times ? wafStatus.captcha_serve_times : 0;
-						var block_times_cc = wafStatus.block_times_cc ? wafStatus.block_times_cc : 0;
-						var captcha_pass_times = wafStatus.captcha_pass_times ? wafStatus.captcha_pass_times : 0;
-						var captcha_fail_times = wafStatus.captcha_fail_times ? wafStatus.captcha_fail_times : 0;
+						var request_times = Number(wafStatus.request_times) || 0;
+						var http4xx = Number(wafStatus.http4xx) || 0;
+						var http5xx = Number(wafStatus.http5xx) || 0;
 
 						var http4xxPercent = request_times > 0 ? http4xx / request_times : 0;
 						var http5xxPercent = request_times > 0 ? http5xx / request_times : 0;
 
 						setCount('#request_times', request_times);
-						setCount('#block_times', block_times);
-						setCount('#block_times_attack', block_times_attack);
-						setCount('#captcha_serve_times', captcha_serve_times);
-						setCount('#block_times_cc', block_times_cc);
-						setCount('#captcha_pass_times', captcha_pass_times);
-						setCount('#captcha_fail_times', captcha_fail_times);
+						setCount('#block_times', wafStatus.block_times);
+						setCount('#block_times_attack', wafStatus.block_times_attack);
+						setCount('#captcha_serve_times', wafStatus.captcha_serve_times);
+						setCount('#block_times_cc', wafStatus.block_times_cc);
+						setCount('#captcha_pass_times', wafStatus.captcha_pass_times);
+						setCount('#captcha_fail_times', wafStatus.captcha_fail_times);
 						setCount('#http4xx', http4xx);
 						setCount('#http5xx', http5xx);
-						$('#http4xxPercent').text((http4xxPercent.toFixed(2) > 0 ? http4xxPercent.toFixed(2) : 0) + '%');
-						$('#http5xxPercent').text((http5xxPercent.toFixed(2) > 0 ? http5xxPercent.toFixed(2) : 0) + '%');
+						$('#http4xxPercent').text((http4xxPercent > 0 ? http4xxPercent.toFixed(2) : 0) + '%');
+						$('#http5xxPercent').text((http5xxPercent > 0 ? http5xxPercent.toFixed(2) : 0) + '%');
 
 						if (sourceRegion) {
 							worldData = sourceRegion.world;
@@ -696,6 +729,12 @@
 							return Number(item.value) > 0;
 						});
 						setChartEmpty(document.getElementById('attackType'), !attackTypeHasData);
+
+						renderTopAttackIp(Array.isArray(data.topAttackIps) ? data.topAttackIps : [], rangeDisabled);
+
+						var domainRank = data.domainRank || {};
+						renderDomainRank('#visitDomainRank', Array.isArray(domainRank.visit) ? domainRank.visit : [], rangeDisabled);
+						renderDomainRank('#attackDomainRank', Array.isArray(domainRank.attack) ? domainRank.attack : [], rangeDisabled);
 					}, "json").fail(function () {
 						// 请求异常时兜底关闭加载层，避免遮罩卡住页面
 						layer.close(loading);
@@ -718,6 +757,20 @@
 
 				form.on('radio', function(data){
 					updateMapData();
+				});
+
+				// 点击 IP 打开攻击事件页并按该 IP 与当前时间范围筛选
+				$(document).on('click', '#topAttackIp .top-ip-link', function() {
+					var ip = $(this).attr('data-ip');
+					if (!ip) {
+						return;
+					}
+					var query = '?ip=' + encodeURIComponent(ip) + '&range=' + encodeURIComponent($('#range').val() || 'today');
+					if (window.parent && window.parent !== window && window.parent.layui && window.parent.layui.admin) {
+						window.parent.layui.admin.jump('events-ip-' + ip, '攻击事件', 'view/events.html' + query);
+					} else {
+						window.location.href = 'events.html' + query;
+					}
 				});
 
 				window.addEventListener('resize', function() {

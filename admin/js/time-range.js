@@ -55,8 +55,9 @@
 		var laydate = opts.laydate;
 		var $start, $end, $presets;
 		var bound = false;
-		var currentPreset = DEFAULT_PRESET;
-		var initialRange = range(DEFAULT_PRESET);
+		var currentPreset = opts.preset && Object.prototype.hasOwnProperty.call(PRESETS, opts.preset)
+			? opts.preset : DEFAULT_PRESET;
+		var initialRange = range(currentPreset);
 
 		function notify() {
 			if (typeof opts.onChange === 'function') {
@@ -149,7 +150,7 @@
 			});
 			$start.val(initialRange.startTime);
 			$end.val(initialRange.endTime);
-			highlight(DEFAULT_PRESET);
+			highlight(currentPreset);
 
 			var base = { type: 'datetime', format: 'yyyy-MM-dd HH:mm:ss', max: nowStr() };
 

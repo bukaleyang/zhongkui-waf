@@ -16,6 +16,7 @@ local tonumber = tonumber
 local tostring = tostring
 
 local cjson_encode = cjson.encode
+local empty_array = cjson.empty_array or {}
 local is_system_option_on = config.is_system_option_on
 
 local _M = {}
@@ -74,6 +75,9 @@ local function getAttackTypeTraffic(site_prefix)
     end
 
     sort(items, function(a, b)
+        if a.value == b.value then
+            return a.name < b.name
+        end
         return a.value > b.value
     end)
     return cjson_encode(items)
@@ -131,6 +135,97 @@ local function getRangeAttackTypeData(site_id, days)
     end
 
     return cjson_encode(items)
+end
+
+local function to_text(value)
+    if value == nil or value == ngx.null then
+        return ''
+    end
+    return tostring(value)
+end
+
+-- 与攻击事件页口径一致：国内显示 省-市（省市相同时显示 国家-市），国外显示国家
+local function format_location(country_code, country, province, city)
+    if country == '' then
+        return ''
+    end
+    if country_code ~= 'CN' then
+        return country
+    end
+    if province == '' and city == '' then
+        return country
+    end
+    if province == city then
+        return country .. '-' .. city
+    end
+    if province == '' then
+        return city
+    end
+    if city == '' then
+        return province
+    end
+    return province .. '-' .. city
+end
+
+-- 攻击来源 IP 排行：today 也查 attack_log（共享字典没有 IP 维度），最多 10 条
+local function getTopAttackIpData(site_id, days)
+    local res, err = sql.get_top_attack_ip_stats(site_id, days)
+    if not res then
+        ngx.log(ngx.ERR, 'failed to get top attack ip stats: ', err)
+        return nil, err
+    end
+
+    local items = {}
+    for _, row in ipairs(res) do
+        items[#items + 1] = {
+            ip = to_text(row.ip),
+            location = format_location(to_text(row.ip_country_code), to_text(row.ip_country_cn),
+                to_text(row.ip_province_cn), to_text(row.ip_city_cn)),
+            attack_times = tonumber(row.attack_times) or 0,
+            last_attack_time = to_text(row.last_attack_time),
+        }
+    end
+
+    if #items == 0 then
+        return empty_array
+    end
+    return items
+end
+
+-- 域名排行：访问/攻击分别按 waf_status 汇总，数据来自站点日表，查询开销很小
+local function getDomainRankData(site_id, days)
+    local visit, err = sql.get_visit_domain_rank_stats(site_id, days)
+    if not visit then
+        ngx.log(ngx.ERR, 'failed to get visit domain rank stats: ', err)
+        return nil, err
+    end
+
+    local attack
+    attack, err = sql.get_attack_domain_rank_stats(site_id, days)
+    if not attack then
+        ngx.log(ngx.ERR, 'failed to get attack domain rank stats: ', err)
+        return nil, err
+    end
+
+    local function normalize(rows)
+        local items = {}
+        for _, row in ipairs(rows) do
+            local name = to_text(row.server_name)
+            if name == '' then
+                name = '未知域名'
+            end
+            items[#items + 1] = {
+                server_name = name,
+                value = tonumber(row.value) or 0,
+            }
+        end
+        if #items == 0 then
+            return empty_array
+        end
+        return items
+    end
+
+    return {visit = normalize(visit), attack = normalize(attack)}
 end
 
 function _M.do_request()
@@ -208,6 +303,8 @@ function _M.do_request()
         local wafStatus = {}
         local world = {}
         local china = {}
+        local topAttackIps = empty_array
+        local domainRank = {visit = empty_array, attack = empty_array}
 
         if mysql_on then
             local res, err
@@ -239,6 +336,18 @@ function _M.do_request()
                 return
             end
             china = res
+
+            topAttackIps, err = getTopAttackIpData(site_id, days)
+            if not topAttackIps then
+                fail('攻击来源 IP 统计查询失败')
+                return
+            end
+
+            domainRank, err = getDomainRankData(site_id, days)
+            if not domainRank then
+                fail('域名排行统计查询失败')
+                return
+            end
         else
             local dict = ngx.shared.dict_req_count
 
@@ -267,6 +376,8 @@ function _M.do_request()
 
         data.sourceRegion = {world = world, china = china}
         data.wafStatus = wafStatus
+        data.topAttackIps = topAttackIps
+        data.domainRank = domainRank
         response.data = data
     end
 

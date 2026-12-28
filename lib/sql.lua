@@ -249,6 +249,23 @@ local SQL_GET_RANGE_TRAFFIC_STATS = [[
     ORDER BY request_date;
 ]]
 
+-- 域名排行：按站点主域名汇总 waf_status，site_id = 0 是全部站点汇总行不参与排行
+local SQL_DOMAIN_RANK_BASE = [[
+    SELECT site_id, server_name, %s AS `value`
+    FROM waf_status
+    WHERE request_date >= CURDATE() - INTERVAL @DAYS@ DAY
+      AND request_date <= CURDATE()
+      AND site_id > 0
+      @SITE_FILTER@
+    GROUP BY site_id, server_name
+    HAVING `value` > 0
+    ORDER BY `value` DESC, site_id ASC
+    LIMIT 10;
+]]
+
+local SQL_GET_VISIT_DOMAIN_RANK_STATS = format(SQL_DOMAIN_RANK_BASE, 'SUM(request_times)')
+local SQL_GET_ATTACK_DOMAIN_RANK_STATS = format(SQL_DOMAIN_RANK_BASE, 'SUM(attack_times)')
+
 local SQL_GET_RANGE_WORLD_TRAFFIC_STATS = [[
     SELECT ip_country_code AS 'iso_code', MAX(ip_country_cn) AS 'name_cn', ip_country_en AS 'name_en',
         SUM(request_times) AS request_times,SUM(attack_times) AS attack_times,SUM(block_times) AS block_times,
@@ -318,6 +335,30 @@ local SQL_GET_ATTACK_TYPE_STATS = [[
       @SITE_FILTER@
     GROUP BY attack_type
     ORDER BY `value` DESC;
+]]
+
+-- 攻击次数最多的 IP，口径与攻击类型统计一致；先按时间范围聚合出前 10（走 (request_time, ip) 覆盖索引），
+-- 再按 (ip, request_time) 只回查这 10 条记录的归属地，避免按时间范围逐行回表导致大表查询超时
+local SQL_GET_TOP_ATTACK_IP_STATS = [[
+    SELECT t.ip, t.attack_times, t.last_attack_time,
+        MAX(a.ip_country_code) AS ip_country_code,
+        MAX(a.ip_country_cn) AS ip_country_cn,
+        MAX(a.ip_province_cn) AS ip_province_cn,
+        MAX(a.ip_city_cn) AS ip_city_cn
+    FROM (
+        SELECT ip, COUNT(*) AS attack_times, MAX(request_time) AS last_attack_time
+        FROM attack_log
+        WHERE request_time >= CURDATE() - INTERVAL @DAYS@ DAY
+          AND request_time < CURDATE() + INTERVAL 1 DAY
+          @SITE_FILTER@
+        GROUP BY ip
+        ORDER BY attack_times DESC, ip ASC
+        LIMIT 10
+    ) t
+    LEFT JOIN attack_log a
+        ON a.ip = t.ip AND a.request_time = t.last_attack_time
+    GROUP BY t.ip, t.attack_times, t.last_attack_time
+    ORDER BY t.attack_times DESC, t.ip ASC;
 ]]
 
 local SQL_CREATE_TABLE_ATTACK_LOG = [[
@@ -458,6 +499,8 @@ function _M.check_table(premature)
             {name = 'idx_attack_log_request_time', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_request_time (request_time)'},
             -- 7/30 天攻击类型按时间范围 + 类型分组：覆盖索引，避免按类型全量扫索引或回表
             {name = 'idx_attack_log_request_time_type', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_request_time_type (request_time, attack_type)'},
+            -- 攻击来源 IP 排行按时间范围分组：覆盖索引，避免回表读取 ip
+            {name = 'idx_attack_log_request_time_ip', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_request_time_ip (request_time, ip)'},
             {name = 'idx_attack_log_server_name', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_server_name (server_name, request_time)'},
             {name = 'idx_attack_log_server_type_time', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_server_type_time (server_name, attack_type, request_time, action)'},
             {name = 'idx_attack_log_attack_type_time', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_attack_type_time (attack_type, request_time)'},
@@ -988,13 +1031,39 @@ function _M.get_geo_impact_stats(site_id, days)
     return mysql.query(bind_site_id(bind_days(SQL_GET_GEO_IMPACT_STATS, days), site_id))
 end
 
-function _M.get_attack_type_stats(site_id, days)
-    local query = bind_days(SQL_GET_ATTACK_TYPE_STATS, days)
-    local filter = build_attack_log_site_filter(site_id)
-    query = gsub(query, '@SITE_FILTER@', function()
+-- 将站点过滤条件片段绑定进 SQL 的 @SITE_FILTER@ 占位符
+local function bind_site_filter(query, filter)
+    return (gsub(query, '@SITE_FILTER@', function()
         return filter
-    end)
-    return mysql.query(query)
+    end))
+end
+
+-- 将站点域名过滤条件绑定进 attack_log 查询
+local function bind_attack_log_site_filter(query, site_id)
+    return bind_site_filter(query, build_attack_log_site_filter(site_id))
+end
+
+-- waf_status 已带 site_id，选具体站点时直接按 site_id 过滤；全部站点时只排除汇总行
+local function bind_waf_status_site_filter(query, site_id)
+    local id = normalize_site_id(site_id)
+    local filter = id > 0 and ('AND site_id = ' .. tostring(id)) or ''
+    return bind_site_filter(query, filter)
+end
+
+function _M.get_attack_type_stats(site_id, days)
+    return mysql.query(bind_attack_log_site_filter(bind_days(SQL_GET_ATTACK_TYPE_STATS, days), site_id))
+end
+
+function _M.get_top_attack_ip_stats(site_id, days)
+    return mysql.query(bind_attack_log_site_filter(bind_days(SQL_GET_TOP_ATTACK_IP_STATS, days), site_id))
+end
+
+function _M.get_visit_domain_rank_stats(site_id, days)
+    return mysql.query(bind_waf_status_site_filter(bind_days(SQL_GET_VISIT_DOMAIN_RANK_STATS, days), site_id))
+end
+
+function _M.get_attack_domain_rank_stats(site_id, days)
+    return mysql.query(bind_waf_status_site_filter(bind_days(SQL_GET_ATTACK_DOMAIN_RANK_STATS, days), site_id))
 end
 
 function _M.write_sql_queue_to_mysql(premature, key)
