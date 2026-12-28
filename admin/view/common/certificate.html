@@ -15,6 +15,14 @@
 			#form_acme .auto-renew-row .layui-form-switch {
 				margin-top: 0;
 			}
+			@media screen and (max-width: 767px) {
+				.layui-card-body {
+					padding: 10px;
+				}
+				.layui-card-body .layui-table-cell {
+					padding: 0 8px;
+				}
+			}
 		</style>
 	</head>
 
@@ -216,6 +224,33 @@
 				var acmeLoading = null;
 				// 自动续期提前天数，默认 30，打开弹窗时以后台配置为准
 				var acmeRenewDays = 30;
+				var certSort = null;
+
+				// 有效期日期统一按 YYYY-MM-DD 展示，缺失时显示占位符
+				function certDateTemplet(field) {
+					return function (d) {
+						var value = d[field];
+						if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+							return '<span class="layui-word-aux">-</span>';
+						}
+						return value;
+					};
+				}
+
+				// 刷新列表时保留当前排序条件；排序切换时回到第一页
+				function reloadCertTable(resetPage) {
+					var where = {};
+					if (certSort) {
+						where.sortField = certSort.field;
+						where.sortOrder = certSort.type;
+					}
+					var options = { where: where };
+					if (resetPage) {
+						table.reload('table_rule', options);
+					} else {
+						table.reloadData('table_rule', options);
+					}
+				}
 
 				// 统一关闭申请证书的 loading，避免请求异常时一直转圈
 				function closeAcmeLoading() {
@@ -304,10 +339,12 @@
 				table.render({
 					elem: '#table_rule',
 					url: '/common/certificate/list',
+					autoSort: false, // 排序交给服务端，保证分页结果整体有序
 					cols: [[ //标题栏
 						{ field: 'domainName', title: '域名', minWidth: 160 },
 						{ field: 'issuerName', title: '颁发机构', minWidth: 160 },
-						{ field: 'expirationDate', title: '有效期至', width: 120, align: 'center' },
+						{ field: 'effectiveDate', title: '有效期自', width: 120, align: 'center', sort: true, templet: certDateTemplet('effectiveDate') },
+						{ field: 'expirationDate', title: '有效期至', width: 120, align: 'center', sort: true, templet: certDateTemplet('expirationDate') },
 						{ field: 'daysLeft', title: '剩余天数', width: 130, templet: '#cert_days' },
 						{ title: '状态', width: 100, align: 'center', templet: '#cert_status' },
 						{ title: '类型', width: 180, templet: '#cert_type' },
@@ -321,6 +358,11 @@
 					page: true, // 是否显示分页
 					limits: [5, 10, 15, 20, 25, 30],
 					limit: 10 // 每页默认显示的数量
+				});
+
+				table.on('sort(table_rule)', function (obj) {
+					certSort = obj.type ? { field: obj.field, type: obj.type } : null;
+					reloadCertTable(true);
 				});
 
 				var openAcmeForm = function () {
@@ -402,7 +444,7 @@
 							timeout: 240000
 						}).done(function (res) {
 							if (res && res.code == 200) {
-								table.reloadData('table_rule');
+								reloadCertTable();
 								popup.success(res.msg || '已检查续期');
 							} else {
 								popup.failure((res && res.msg) || '续期失败');
@@ -426,7 +468,7 @@
 							$.post('/common/certificate/remove', { id: data.id }, function (resData) {
 								if (resData && resData.code == 200) {
 									obj.del();
-									table.reloadData('table_rule');
+									reloadCertTable();
 									layer.close(index);
 									return true;
 								} else {
@@ -456,7 +498,7 @@
 					} else if (obj.event === 'acme') {
 						openAcmeForm();
 					} else if (obj.event === 'refresh') {
-						table.reload('table_rule');
+						reloadCertTable();
 					}
 				});
 
@@ -492,7 +534,7 @@
 					$.post('/common/certificate/save', { rule: JSON.stringify(field) }, function (res) {
 						setFormSaving(false);
 						if (res && res.code == 200) {
-							table.reloadData('table_rule');
+							reloadCertTable();
 							layer.closeLast('page');
 							popup.success("已保存");
 							return true;
@@ -536,7 +578,7 @@
 					}).done(function (res) {
 						closeAcmeLoading();
 						if (res && res.code == 200) {
-							table.reloadData('table_rule');
+							reloadCertTable();
 							if (acmeIndex !== null) {
 								layer.close(acmeIndex);
 							}

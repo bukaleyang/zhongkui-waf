@@ -44,6 +44,7 @@ local KEY_EXTS = {key = true}
 
 local CERT_EXPIRING_DAYS = 30
 local MAX_UPLOAD_FILE_SIZE = 512 * 1024
+local SORTABLE_DATE_FIELDS = {effectiveDate = true, expirationDate = true}
 
 -- 与 website.lua 共用同一把站点配置锁，避免证书保存与站点保存并发覆盖 sites.conf
 local CONFIG_LOCK_KEY = "site:config"
@@ -266,6 +267,34 @@ local function make_certificate_sort(today, expiring_days)
     end
 end
 
+-- 按指定日期字段排序，缺失日期置后，同日期按域名和 id 保证顺序稳定
+local function make_date_sort(field, descending)
+    return function(a, b)
+        local da = is_date_string(a and a[field]) and a[field] or nil
+        local db = is_date_string(b and b[field]) and b[field] or nil
+        if da ~= db then
+            if not da then
+                return false
+            end
+            if not db then
+                return true
+            end
+            if descending then
+                return da > db
+            end
+            return da < db
+        end
+
+        local na = lower(a and a.domainName or "")
+        local nb = lower(b and b.domainName or "")
+        if na ~= nb then
+            return na < nb
+        end
+
+        return (tonumber(a and a.id) or 0) < (tonumber(b and b.id) or 0)
+    end
+end
+
 -- 站点 SSL 证书下拉排序：当前绑定但不可用的证书置顶，其余可用证书按到期日升序
 local function certificate_option_sort(a, b)
     local a_pinned = a.isCurrentBound == true and a.usable == false
@@ -426,11 +455,15 @@ function _M.do_request()
             response = {code = 500, msg = "证书续期失败，请稍后重试"}
         end
     elseif uri == "/common/certificate/list" then
-        -- 查询证书列表：风险优先（过期/不可用/即将到期在前），同组按到期日升序
+        -- 查询证书列表：默认风险优先（过期/不可用/即将到期在前），指定排序列时按日期排序
         local today = date("%Y-%m-%d")
         local expiring_days = get_expiring_days()
-        response = rule_utils.list_rules(CERTIFICATE_PATH, nil,
-            make_certificate_sort(today, expiring_days))
+        local args = ngx.req.get_uri_args() or {}
+        local sort_fn = make_certificate_sort(today, expiring_days)
+        if SORTABLE_DATE_FIELDS[args.sortField] then
+            sort_fn = make_date_sort(args.sortField, args.sortOrder == "desc")
+        end
+        response = rule_utils.list_rules(CERTIFICATE_PATH, nil, sort_fn)
 
         -- 补充有效性、剩余天数和使用站点，供列表展示与到期提醒
         if response.code == 0 and type(response.data) == "table" then
