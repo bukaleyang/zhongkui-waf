@@ -21,6 +21,7 @@ local upper = string.upper
 local format = string.format
 local sub = string.sub
 local concat = table.concat
+local floor = math.floor
 local default_if_blank = stringutf8.default_if_blank
 local sanitize_utf8 = stringutf8.sanitize_utf8
 local quote_sql_str = ngx.quote_sql_str
@@ -257,6 +258,15 @@ local function incr_count(dict, key, ttl)
     end
 end
 
+local QPS_BUCKET_SECONDS = constants.QPS_BUCKET_SECONDS
+-- 读取窗口为 QPS_BUCKETS 个桶，TTL 多留 30 秒避免刚写入的桶被提前淘汰
+local QPS_KEY_TTL = constants.QPS_BUCKETS * QPS_BUCKET_SECONDS + 30
+
+local function incr_qps(bucket, suffix)
+    local key = constants.KEY_QPS_PREFIX .. bucket .. ':' .. suffix
+    incr_count(ngx.shared.dict_req_count, key, QPS_KEY_TTL)
+end
+
 local function count_waf_status()
     local dict = ngx.shared.dict_req_count
     local status = ngx.status
@@ -294,6 +304,15 @@ local function count_waf_status()
                 incr_count(dict, constants.KEY_CAPTCHA_SERVE_TIMES, get_ttl)
             end
         end
+    end
+
+    local bucket = floor(ngx.time() / QPS_BUCKET_SECONDS)
+    incr_qps(bucket, constants.QPS_SUFFIX_REQ)
+    if ctx.is_attack then
+        incr_qps(bucket, constants.QPS_SUFFIX_ATTACK)
+    end
+    if ctx.is_blocked and not ctx.is_captcha then
+        incr_qps(bucket, constants.QPS_SUFFIX_BLOCK)
     end
 end
 

@@ -32,13 +32,42 @@
 			#topAttackIp .top-ip-link {display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1e9fff; cursor: pointer;}
 			#topAttackIp .top-ip-location {color: #999; font-size: 0.86em;}
 			#topAttackIp .top-ip-count {width: 22%; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums;}
-			.dashboard-filter-select {width: 100%; margin: 0;}
-			.dashboard-filter-row > div:first-child .dashboard-filter-select {margin-left: 10px; width: calc(100% - 10px);}
+			.dashboard-filter-select {width: calc(100% - 20px); margin: 0 10px;}
+			@media screen and (min-width: 768px) {
+				/* 下拉框并排时只保留 col-space10 的列间距，避免两侧外 margin 叠加拉大间距 */
+				.dashboard-filter-select {width: calc(100% - 10px); margin: 0;}
+				.dashboard-filter-row > div:first-child .dashboard-filter-select {margin-left: 10px;}
+			}
+			/* 顶部统计区：外层用 flex 只负责让左右两列等高，不参与卡片内部布局 */
+			.dashboard-top-row {display: flex; flex-wrap: wrap;}
+			.dashboard-top-row:before, .dashboard-top-row:after {display: none;}
+			.qps-col {display: flex;}
+			.qps-card {flex: 1; min-width: 0; display: flex; flex-direction: column;}
+			.qps-card .layui-card-header {display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; height: auto; min-height: 42px; padding: 6px 15px; line-height: 20px;}
+			.qps-stats {display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-left: auto; font-size: 12px; color: #666; font-weight: 400;}
+			.qps-stats b {margin-left: 2px; font-size: 14px; color: #333; font-weight: 600; font-variant-numeric: tabular-nums;}
+			.qps-card .layui-card-body {flex: 1; display: flex; flex-direction: column; min-height: 0;}
+			.qps-chart {flex: 1; min-height: 60px;}
 			#topAttackIp {min-height: 400px; display: flex; flex-direction: column;}
 			#topAttackIp .empty-tip {margin: auto 0;}
+			@media screen and (min-width: 992px) {
+				/* 顶部栅格列的 padding 与负 margin 抵消后只剩 5px 间距，补回 5px 与 layui-col-space10 的 10px 间距一致 */
+				.dashboard-top-row {padding-bottom: 5px;}
+				/* 桌面端左列也变成纵向 flex：两行一起撑满列高，内部卡片再各自撑满所在行 */
+				.dashboard-top-row > .layui-col-md8 {display: flex; flex-direction: column; gap: 10px;}
+				.dashboard-top-row > .layui-col-md8 > .layui-row {display: flex; flex: 1 1 auto; flex-wrap: wrap; margin-top: 0; margin-bottom: 0;}
+				.dashboard-top-row > .layui-col-md8 > .layui-row:before,
+				.dashboard-top-row > .layui-col-md8 > .layui-row:after {display: none;}
+				/* 去掉行内栅格的上下内边距，避免与负外边距相互抵消产生底边偏差 */
+				.dashboard-top-row > .layui-col-md8 > .layui-row > [class*="layui-col-"] {display: flex; padding-top: 0; padding-bottom: 0;}
+				.dashboard-top-row > .layui-col-md8 > .layui-row .layui-card {flex: 1; min-width: 0; margin-bottom: 0;}
+			}
+			@media screen and (max-width: 991.98px) {
+				/* 窄屏卡片纵向堆叠时，顶部行上下各补 5px，使跨行卡片间距也保持 10px */
+				.dashboard-top-row {padding-top: 5px; padding-bottom: 5px;}
+			}
 			@media screen and (max-width: 767px) {
 				#traffic, #attackType, #china, #topAttackIp {min-height: 300px !important;}
-				.dashboard-filter-row > div .dashboard-filter-select {margin-left: 10px; width: calc(100% - 10px);}
 			}
 		</style>
 	</head>
@@ -71,78 +100,97 @@
 				</div>
 			</div>
 		</div>
-		<div class="layui-row layui-col-space10">
-			<div class="layui-col-xs12 layui-col-sm4 layui-col-md2">
-				<div class="layui-card">
-					<div class="layui-card-body">
-						<div class="layui-padding-1">请求次数</div>
-						<div class="layui-padding-1 layui-font-24" id="request_times">0</div>
+		<div class="layui-row layui-col-space10 dashboard-top-row">
+			<div class="layui-col-xs12 layui-col-md8">
+				<div class="layui-row layui-col-space10">
+					<div class="layui-col-xs12 layui-col-sm12 layui-col-md2">
+						<div class="layui-card">
+							<div class="layui-card-body">
+								<div class="layui-padding-1">请求次数</div>
+								<div class="layui-padding-1 layui-font-24" id="request_times">0</div>
+							</div>
+						</div>
+					</div>
+					<div class="layui-col-xs12 layui-col-sm12 layui-col-md5">
+						<div class="layui-card">
+							<div class="layui-card-body">
+								<div class="layui-padding-1">拦截次数</div>
+								<div class="layui-row">
+									<div class="layui-col-md3 layui-col-xs3 layui-padding-1 layui-font-24" id="block_times">0</div>
+									<div class="layui-col-md9 layui-col-xs9 layui-padding-1 layui-font-14">
+										<div class="layui-row">
+											<div class="layui-col-md6 layui-col-xs6">攻击阻断：<span id="block_times_attack">0</span></div>
+											<div class="layui-col-md6 layui-col-xs6">CC拦截：<span id="block_times_cc">0</span></div>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
+					</div>
+					<div class="layui-col-xs12 layui-col-sm12 layui-col-md5">
+						<div class="layui-card">
+							<div class="layui-card-body">
+								<div class="layui-padding-1">人机验证次数</div>
+								<div class="layui-row">
+									<div class="layui-col-md3 layui-col-xs3 layui-padding-1 layui-font-24" id="captcha_serve_times">0</div>
+									<div class="layui-col-md9 layui-col-xs9 layui-padding-1 layui-font-14">
+										<div class="layui-row">
+											<div class="layui-col-md6 layui-col-xs6">通过：<span id="captcha_pass_times">0</span></div>
+											<div class="layui-col-md6 layui-col-xs6">失败：<span id="captcha_fail_times">0</span></div>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
 					</div>
 				</div>
-			</div>
-			<div class="layui-col-xs12 layui-col-sm8 layui-col-md6">
-				<div class="layui-card">
-					<div class="layui-card-body">
-						<div class="layui-padding-1">拦截次数</div>
-						<div class="layui-row">
-							<div class="layui-col-md3 layui-col-xs3 layui-padding-1 layui-font-24" id="block_times">0</div>
-							<div class="layui-col-md9 layui-col-xs9 layui-padding-1 layui-font-14">
-								<div class="layui-row">
-									<div class="layui-col-md6 layui-col-xs6">攻击阻断：<span id="block_times_attack">0</span></div>
-									<div class="layui-col-md6 layui-col-xs6">CC拦截：<span id="block_times_cc">0</span></div>
+				<div class="layui-row layui-col-space10">
+					<div class="layui-col-md12">
+						<div class="layui-card">
+							<div class="layui-card-body">
+								<div class="layui-row layui-col-space20">
+									<div class="layui-col-xs12 layui-col-md6">
+										<div class="layui-row">
+											<div class="layui-col-xs6 layui-col-md6">
+												<div class="layui-padding-1">4xx错误次数</div>
+												<div class="layui-padding-1 layui-font-24" id="http4xx">0</div>
+											</div>
+											<div class="layui-col-xs6 layui-col-md6">
+												<div class="layui-padding-1">4xx错误率</div>
+												<div class="layui-padding-1 layui-font-24" id="http4xxPercent">0%</div>
+											</div>
+										</div>
+									</div>
+									<div class="layui-col-xs12 layui-col-md6">
+										<div class="layui-row">
+											<div class="layui-col-xs6 layui-col-md6">
+												<div class="layui-padding-1">5xx错误次数</div>
+												<div class="layui-padding-1 layui-font-24" id="http5xx">0</div>
+											</div>
+											<div class="layui-col-xs6 layui-col-md6">
+												<div class="layui-padding-1">5xx错误率</div>
+												<div class="layui-padding-1 layui-font-24" id="http5xxPercent">0%</div>
+											</div>
+										</div>
+									</div>
 								</div>
 							</div>
 						</div>
 					</div>
 				</div>
 			</div>
-			<div class="layui-col-xs12 layui-col-sm12 layui-col-md4">
-				<div class="layui-card">
-					<div class="layui-card-body">
-						<div class="layui-padding-1">人机验证次数</div>
-						<div class="layui-row">
-							<div class="layui-col-md3 layui-col-xs3 layui-padding-1 layui-font-24" id="captcha_serve_times">0</div>
-							<div class="layui-col-md9 layui-col-xs9 layui-padding-1 layui-font-14">
-								<div class="layui-row">
-									<div class="layui-col-md6 layui-col-xs6">通过：<span id="captcha_pass_times">0</span></div>
-									<div class="layui-col-md6 layui-col-xs6">失败：<span id="captcha_fail_times">0</span></div>
-								</div>
-							</div>
+			<div class="layui-col-xs12 layui-col-md4 qps-col">
+				<div class="layui-card qps-card">
+					<div class="layui-card-header">
+						<span>实时请求 QPS</span>
+						<div class="qps-stats">
+							<span>当前<b id="qps_current">0</b></span>
+							<span>1分钟均值<b id="qps_avg">0</b></span>
+							<span>1分钟峰值<b id="qps_peak">0</b></span>
 						</div>
 					</div>
-				</div>
-			</div>
-		</div>
-		<div class="layui-row layui-col-space10">
-			<div class="layui-col-md12">
-				<div class="layui-card">
 					<div class="layui-card-body">
-						<div class="layui-row layui-col-space20">
-							<div class="layui-col-xs12 layui-col-md6">
-								<div class="layui-row">
-									<div class="layui-col-xs6 layui-col-md6">
-										<div class="layui-padding-1">4xx错误次数</div>
-										<div class="layui-padding-1 layui-font-24" id="http4xx">0</div>
-									</div>
-									<div class="layui-col-xs6 layui-col-md6">
-										<div class="layui-padding-1">4xx错误率</div>
-										<div class="layui-padding-1 layui-font-24" id="http4xxPercent">0%</div>
-									</div>
-								</div>
-							</div>
-							<div class="layui-col-xs12 layui-col-md6">
-								<div class="layui-row">
-									<div class="layui-col-xs6 layui-col-md6">
-										<div class="layui-padding-1">5xx错误次数</div>
-										<div class="layui-padding-1 layui-font-24" id="http5xx">0</div>
-									</div>
-									<div class="layui-col-xs6 layui-col-md6">
-										<div class="layui-padding-1">5xx错误率</div>
-										<div class="layui-padding-1 layui-font-24" id="http5xxPercent">0%</div>
-									</div>
-								</div>
-							</div>
-						</div>
+						<div id="realtimeQps" class="qps-chart"></div>
 					</div>
 				</div>
 			</div>
@@ -266,6 +314,41 @@
 				// 地图静态配置和注册状态；地图 JSON 加载完成后再渲染，避免 setOption 早于 registerMap
 				var mapBaseOption = null;
 				var mapRegistered = { world: false, china: false };
+
+				var qpsChart = echarts.init(document.getElementById('realtimeQps'));
+				// 刷新周期与后端 QPS 5 秒桶对齐
+				var QPS_REFRESH_MS = 5000;
+				var qpsSeq = 0;
+				// 无数据或字段缺失时按 0 处理，避免出现 NaN
+				function qpsNumber(value) {
+					var num = Number(value);
+					return isFinite(num) ? num : 0;
+				}
+				var qpsOption = {
+					// 沿用 ECharts 默认短促更新动画：每 5 秒刷新时左移一格，其余时间静止
+					grid: {left: 6, right: 6, top: 26, bottom: 4, containLabel: false},
+					legend: {data: ['请求', '攻击', '拦截'], icon: 'rect', itemWidth: 8, itemHeight: 8, top: 0, left: 0, textStyle: {fontSize: 11}},
+					tooltip: {
+						trigger: 'axis',
+						axisPointer: {animation: false},
+						formatter: function (params) {
+							var lines = [params[0].name];
+							params.forEach(function (p) {
+								lines.push(p.marker + p.seriesName + '：' + Math.round(qpsNumber(p.value[1])) + ' QPS');
+							});
+							return lines.join('<br>');
+						}
+					},
+					// time 轴按时间戳定位，滚动时旧点不动、新点从右侧进入
+					xAxis: {type: 'time', show: false},
+					yAxis: {type: 'value', show: false, min: 0},
+					series: [
+						{name: '请求', type: 'line', smooth: false, showSymbol: false, areaStyle: {opacity: 0.1}, data: []},
+						{name: '攻击', type: 'line', smooth: false, showSymbol: false, itemStyle: {color: '#FF5722'}, data: []},
+						{name: '拦截', type: 'line', smooth: false, showSymbol: false, itemStyle: {color: '#FFB800'}, data: []}
+					]
+				};
+				qpsChart.setOption(qpsOption);
 
 				// 排行模板只编译一次，避免每次刷新重新编译
 				var rankTpl = laytpl([
@@ -505,6 +588,8 @@
 					// 折线从左到右渐进绘制的入场动画
 					animationDuration: 700,
 					animationEasing: 'quadraticOut',
+					// containLabel 自适应留出轴标签空间，收紧底部空白
+					grid: {left: 16, right: '12%', top: 36, bottom: 6, containLabel: true},
 					legend: {
 						icon: 'rect',
 						type: 'scroll',
@@ -838,17 +923,55 @@
 					loadAttackRankPart(siteId, range, seq, 'attackUa', 'attackUaRank', '#attackUaRank');
 				}
 
+				function loadRealtimeQps() {
+					// 递增序号使切换站点/超时重叠的旧请求失效，避免旧数据覆盖当前站点
+					var seq = ++qpsSeq;
+					if (document.hidden) {
+						return;
+					}
+					// 显式声明响应为 JSON，确保 jQuery 按对象解析
+					$.get('/dashboard/qps', {siteId: $('#siteId').val() || 0}, function (res) {
+						if (seq !== qpsSeq || !res || res.code != 200 || !res.data) {
+							return;
+						}
+						var d = res.data;
+						$('#qps_current').text(Math.round(qpsNumber(d.current)));
+						$('#qps_avg').text(Math.round(qpsNumber(d.avg)));
+						$('#qps_peak').text(Math.round(qpsNumber(d.peak)));
+						var list = d.series || [];
+						// 按当前 5 秒桶倒推时间戳，保证单调递增且不受跨午夜影响
+						var latestBucket = Math.floor(Date.now() / QPS_REFRESH_MS) * QPS_REFRESH_MS - QPS_REFRESH_MS;
+						var startBucket = latestBucket - (list.length - 1) * QPS_REFRESH_MS;
+						function qpsPoints(field) {
+							return list.map(function (item, idx) {
+								return {name: item.time, value: [startBucket + idx * QPS_REFRESH_MS, qpsNumber(item[field])]};
+							});
+						}
+						// 后端已返回完整 12 桶窗口，替换 series.data 等价于官方示例的 shift + push
+						qpsChart.setOption({
+							series: [
+								{data: qpsPoints('qps')},
+								{data: qpsPoints('attack')},
+								{data: qpsPoints('blocked')}
+							]
+						});
+					}, 'json');
+				}
+
 				loadDashboard();
+				loadRealtimeQps();
+				setInterval(loadRealtimeQps, QPS_REFRESH_MS);
 
 				form.on('select(site_filter)', function() {
 					loadDashboard();
+					loadRealtimeQps();
 				});
 
 				form.on('select(range_filter)', function() {
 					loadDashboard();
 				});
 
-				form.on('radio', function(data){
+				form.on('radio', function() {
 					updateMapData();
 				});
 
@@ -876,6 +999,7 @@
 					trafficChart.resize();
 					attackTypeChart.resize();
 					mapChart.resize();
+					qpsChart.resize();
 				});
 			});
 		</script>

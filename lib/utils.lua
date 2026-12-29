@@ -27,23 +27,29 @@ function _M.start_timer_every(delay, callback, ...)
 end
 
 function _M.dict_incr(dict, key, ttl)
-    local newval, err = dict:incr(key, 1)
-    if not newval then
-        if ttl then
-            local t = type(ttl)
-            if t == 'number' then
-                dict:set(key, 1, ttl)
-            elseif t == 'function' then
-                dict:set(key, 1, ttl())
-            end
-        else
-            dict:set(key, 1)
-        end
-
-        return 1
+    local init_ttl
+    if type(ttl) == 'function' then
+        init_ttl = ttl()
+    elseif type(ttl) == 'number' then
+        init_ttl = ttl
     end
 
-    return newval, err
+    -- 通过 init/init_ttl 让首次创建计数键也成为原子操作，避免并发请求各自 set(1) 丢计数
+    local newval, err = dict:incr(key, 1, 0, init_ttl)
+    if newval then
+        return newval
+    end
+
+    -- 兼容不支持 init 参数的旧字典实现
+    if err == 'not found' then
+        local ok, set_err = dict:set(key, 1, init_ttl)
+        if ok then
+            return 1
+        end
+        return nil, set_err
+    end
+
+    return nil, err
 end
 
 function _M.dict_set(dict, key, value, ttl)

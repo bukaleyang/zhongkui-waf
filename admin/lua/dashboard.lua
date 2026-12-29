@@ -12,6 +12,7 @@ local constants = require "constants"
 local ipairs = ipairs
 local concat = table.concat
 local sort = table.sort
+local floor = math.floor
 local tonumber = tonumber
 local tostring = tostring
 
@@ -250,6 +251,56 @@ local function getAttackRankData(query_func, site_id, days, label)
     return items
 end
 
+local QPS_BUCKET_SECONDS = constants.QPS_BUCKET_SECONDS
+local QPS_BUCKETS = constants.QPS_BUCKETS
+
+local function build_site_prefix(site_id)
+    if site_id > 0 then
+        return 's' .. tostring(site_id) .. ':'
+    end
+    return ''
+end
+
+-- 实时 QPS：只读共享字典的 5 秒桶，取最近 12 个完整桶，不查 MySQL
+local function get_realtime_qps(site_id)
+    local dict = ngx.shared.dict_req_count
+    if not dict then
+        ngx.log(ngx.ERR, 'missing shared dict dict_req_count')
+        return nil, '实时 QPS 查询失败'
+    end
+
+    local site_prefix = build_site_prefix(site_id)
+    local latest = floor(ngx.time() / QPS_BUCKET_SECONDS) - 1
+    local series = {}
+    local current = 0
+    local peak = 0
+    local total = 0
+
+    for offset = QPS_BUCKETS - 1, 0, -1 do
+        local bucket = latest - offset
+        local prefix = site_prefix .. constants.KEY_QPS_PREFIX .. bucket .. ':'
+        local req = (tonumber(dict:get(prefix .. constants.QPS_SUFFIX_REQ)) or 0) / QPS_BUCKET_SECONDS
+        local attack = (tonumber(dict:get(prefix .. constants.QPS_SUFFIX_ATTACK)) or 0) / QPS_BUCKET_SECONDS
+        local blocked = (tonumber(dict:get(prefix .. constants.QPS_SUFFIX_BLOCK)) or 0) / QPS_BUCKET_SECONDS
+
+        series[#series + 1] = {
+            time = os.date('%H:%M:%S', bucket * QPS_BUCKET_SECONDS),
+            qps = req,
+            attack = attack,
+            blocked = blocked,
+        }
+        total = total + req
+        if req > peak then
+            peak = req
+        end
+        if offset == 0 then
+            current = req
+        end
+    end
+
+    return {current = current, avg = total / QPS_BUCKETS, peak = peak, series = series}
+end
+
 -- 各区块共用的查询上下文，避免每个区块重复传 site/range/mysql 参数
 local function new_context(site_id, range, days, mysql_on, site_prefix)
     return {
@@ -426,9 +477,21 @@ local PART_BUILDERS = {
 -- 旧页面未传 part 时一次性返回主统计区数据，保持兼容
 local LEGACY_PART_NAMES = {'stats', 'charts', 'map', 'domainRank'}
 
+local function get_uri_args()
+    local args, err = ngx.req.get_uri_args()
+    if not args then
+        ngx.log(ngx.ERR, 'failed to get uri args: ', err)
+        return {}
+    end
+    return args
+end
+
 function _M.do_request()
     local response = {code = 200, data = {}, msg = ""}
     local uri = ngx.var.uri
+
+    ngx.header['Content-Type'] = 'application/json; charset=utf-8'
+    ngx.header['Cache-Control'] = 'no-store'
 
     if user.check_auth_token() == false then
         response.code = 401
@@ -440,11 +503,7 @@ function _M.do_request()
     end
 
     if uri == "/dashboard" then
-        local args, err = ngx.req.get_uri_args()
-        if not args then
-            ngx.log(ngx.ERR, 'failed to get uri args: ', err)
-            args = {}
-        end
+        local args = get_uri_args()
 
         -- site_id 统一成 INT UNSIGNED 范围，避免字典前缀与 SQL 查询用了不同的站点id
         local site_id = sql.normalize_site_id(args['siteId'])
@@ -462,7 +521,7 @@ function _M.do_request()
         local days = RANGE_DAYS[range] or 0
 
         -- 共享字典里的站点前缀；0 表示全部站点
-        local site_prefix = site_id > 0 and ('s' .. tostring(site_id) .. ':') or ''
+        local site_prefix = build_site_prefix(site_id)
 
         -- SQL 失败时明确返回错误，避免页面把“查询失败”显示成“没有流量”
         local function fail(msg)
@@ -504,6 +563,16 @@ function _M.do_request()
             merge_fields(data, fields)
         end
         response.data = data
+    elseif uri == "/dashboard/qps" then
+        local args = get_uri_args()
+        local site_id = sql.normalize_site_id(args['siteId'])
+        local data, errmsg = get_realtime_qps(site_id)
+        if data then
+            response.data = data
+        else
+            response.code = 500
+            response.msg = errmsg
+        end
     end
 
     ngx.say(cjson_encode(response))

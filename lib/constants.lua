@@ -17,6 +17,15 @@ _M.KEY_CAPTCHA_FAIL_TIMES = 'captcha_fail_times'
 _M.KEY_ATTACK_PREFIX = 'attack_'
 _M.KEY_ATTACK_TYPE_PREFIX = 'attack_type_'
 _M.KEY_BLOCKED_PREFIX = 'blocked_'
+-- 实时 QPS 键格式：[站点前缀] + KEY_QPS_PREFIX + 桶号 + ':' + 指标后缀
+_M.KEY_QPS_PREFIX = 'qps:'
+-- 实时 QPS 指标后缀：请求 / 攻击 / 拦截，采集端与查询端共用
+_M.QPS_SUFFIX_REQ = 'req'
+_M.QPS_SUFFIX_ATTACK = 'attack'
+_M.QPS_SUFFIX_BLOCK = 'block'
+-- 实时 QPS 桶宽（秒）与页面展示桶数（12 桶 = 1 分钟），采集端与查询端共用
+_M.QPS_BUCKET_SECONDS = 5
+_M.QPS_BUCKETS = 12
 _M.KEY_ATTACK_LOG = 'attack_log'
 _M.KEY_IP_BLOCK_LOG = 'ip_block_log'
 _M.KEY_BLACKIP_PREFIX = 'black_ip:'
