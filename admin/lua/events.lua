@@ -5,6 +5,7 @@ local cjson = require "cjson"
 local user = require "user"
 local pager = require "lib.pager"
 local mysql = require "mysql_cli"
+local sql = require "sql"
 
 local tonumber = tonumber
 local quote_sql_str = ngx.quote_sql_str
@@ -98,6 +99,7 @@ local function listLogs()
         local ip = args['ip']
         local action = args['action']
         local attackType = args['attackType']
+        local siteId = sql.normalize_site_id(args['siteId'])
 
         local start_time, end_time, time_err = get_time_range(args)
         if time_err then
@@ -116,6 +118,11 @@ local function listLogs()
         if serverName and #serverName > 0 then
             -- 原来 LIKE '%域名%' 无法走索引；改为精确匹配，配合 request_time 索引使用。
             where = where .. ' AND server_name=' .. quote_sql_str(serverName) .. ' '
+        end
+
+        -- 从数据统计页站点维度跳转过来时按站点全部域名过滤；未知站点返回空结果
+        if siteId > 0 then
+            where = where .. ' ' .. sql.build_attack_log_site_filter(siteId) .. ' '
         end
 
         if ip and #ip > 0 then

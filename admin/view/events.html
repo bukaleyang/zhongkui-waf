@@ -120,6 +120,7 @@
 
 		<script type="text/html" id="user_toolbar">
 			<form class="layui-form" id="events-toolbar">
+				<input type="hidden" name="siteId" value="" />
 				<div class="layui-row layui-col-space10">
 					<div class="layui-col-md3">
 						<input type="text" name="ip" value="" placeholder="攻击者IP地址" class="layui-input" lay-affix="clear" />
@@ -193,6 +194,7 @@
 				var initialIp = urlParams.get('ip') || '';
 				var initialRange = urlParams.get('range') || '';
 				var initialAttackType = urlParams.get('attackType') || '';
+				var initialSiteId = urlParams.get('siteId') || '';
 
 				// 自定义区间不随时间推进，不支持自动刷新
 				function setAutoRefreshEnabled(enabled) {
@@ -222,17 +224,34 @@
 					}
 				});
 				lastWhere = $.extend({}, tf.defaultRange);
+				if (initialSiteId) {
+					lastWhere.siteId = initialSiteId;
+				}
 
+				// 与数据统计页 format_location 保持同一展示口径
 				function getIPGeoName(data) {
-					if (data.ip_country_code == 'CN') {
-						if (data.ip_province_cn == data.ip_city_cn) {
-							return '(' + data.ip_country_cn + '-' + data.ip_city_cn + ')';
-						} else {
-							return '(' + data.ip_province_cn + '-' + data.ip_city_cn + ')';
-						}
-					} else {
-						return '(' + data.ip_country_cn + ')';
+					var country = data.ip_country_cn || '';
+					if (!country) {
+						return '';
 					}
+					if (data.ip_country_code != 'CN') {
+						return '(' + country + ')';
+					}
+					var province = data.ip_province_cn || '';
+					var city = data.ip_city_cn || '';
+					var location;
+					if (!province && !city) {
+						location = country;
+					} else if (province === city) {
+						location = country + '-' + city;
+					} else if (!province) {
+						location = city;
+					} else if (!city) {
+						location = province;
+					} else {
+						location = province + '-' + city;
+					}
+					return '(' + location + ')';
 				}
 
 				table.render({
@@ -474,6 +493,9 @@
 
 						if (initialIp) {
 							$('#events-toolbar input[name="ip"]').val(initialIp);
+						}
+						if (initialSiteId) {
+							$('#events-toolbar input[name="siteId"]').val(initialSiteId);
 						}
 						if (initialIp || matchedType) {
 							setTimeout(function() {

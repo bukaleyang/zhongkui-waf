@@ -249,7 +249,8 @@ local SQL_GET_RANGE_TRAFFIC_STATS = [[
     ORDER BY request_date;
 ]]
 
--- 域名排行：按站点主域名汇总 waf_status，site_id = 0 是全部站点汇总行不参与排行
+-- 站点排行（按站点主域名展示）：汇总 waf_status，site_id = 0 是全部站点汇总行不参与排行；
+-- waf_status 每个站点每天只有一行，无法按站点下多个域名拆分
 local SQL_DOMAIN_RANK_BASE = [[
     SELECT site_id, server_name, %s AS `value`
     FROM waf_status
@@ -361,6 +362,31 @@ local SQL_GET_TOP_ATTACK_IP_STATS = [[
     ORDER BY t.attack_times DESC, t.ip ASC;
 ]]
 
+-- 攻击维度排行通用模板：时间口径与攻击类型统计一致，@SITE_FILTER@ 由站点域名列表生成
+local SQL_ATTACK_RANK_BASE = [[
+    SELECT %s AS name, COUNT(*) AS `value`
+    FROM attack_log
+    WHERE request_time >= CURDATE() - INTERVAL @DAYS@ DAY
+      AND request_time < CURDATE() + INTERVAL 1 DAY
+      @SITE_FILTER@
+    GROUP BY name
+    ORDER BY `value` DESC, name ASC
+    LIMIT 10;
+]]
+
+-- 被攻击 URL 去掉 query 参数后按路径聚合；空路径记为 /，长路径截断到 512 字符
+-- 统一走生成列 request_path，配合 (request_time, request_path) / (server_name, request_time, request_path)
+-- 覆盖索引，避免扫描大字段 request_uri 和回表读取 MEDIUMTEXT 字段
+local SQL_GET_TOP_ATTACK_URL_STATS = format(SQL_ATTACK_RANK_BASE, "request_path")
+
+-- 存量库尚未完成 request_path 列迁移时的回退查询，保证升级过程中卡片仍可用
+local SQL_GET_TOP_ATTACK_URL_STATS_LEGACY = format(SQL_ATTACK_RANK_BASE,
+    "LEFT(COALESCE(NULLIF(SUBSTRING_INDEX(COALESCE(request_uri, ''), '?', 1), ''), '/'), 512)")
+
+-- 攻击来源 UA；空 UA 记为「未知」
+local SQL_GET_TOP_ATTACK_UA_STATS = format(SQL_ATTACK_RANK_BASE,
+    "COALESCE(NULLIF(user_agent, ''), '未知')")
+
 local SQL_CREATE_TABLE_ATTACK_LOG = [[
     CREATE TABLE `attack_log` (
         `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -386,6 +412,7 @@ local SQL_CREATE_TABLE_ATTACK_LOG = [[
 
         `request_protocol` VARCHAR(50) NULL COMMENT '请求协议',
         `request_uri` VARCHAR(2048) NULL COMMENT '请求uri',
+        `request_path` VARCHAR(512) GENERATED ALWAYS AS (LEFT(COALESCE(NULLIF(SUBSTRING_INDEX(COALESCE(`request_uri`, ''), '?', 1), ''), '/'), 512)) VIRTUAL COMMENT '被攻击URL聚合路径（去掉query参数）',
         `request_body` MEDIUMTEXT NULL COMMENT '请求体',
         `http_status` SMALLINT UNSIGNED NOT NULL COMMENT 'http响应状态码',
         `response_body` MEDIUMTEXT NULL COMMENT '响应体',
@@ -501,7 +528,14 @@ function _M.check_table(premature)
             {name = 'idx_attack_log_request_time_type', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_request_time_type (request_time, attack_type)'},
             -- 攻击来源 IP 排行按时间范围分组：覆盖索引，避免回表读取 ip
             {name = 'idx_attack_log_request_time_ip', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_request_time_ip (request_time, ip)'},
-            {name = 'idx_attack_log_server_name', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_server_name (server_name, request_time)'},
+            -- 攻击来源 UA 排行按时间范围分组：覆盖索引，避免回表读取大字段
+            {name = 'idx_attack_log_request_time_ua', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_request_time_ua (request_time, user_agent)'},
+            -- 被攻击 URL 排行覆盖索引：request_path 为虚拟生成列，索引中已物化路径值
+            {name = 'idx_attack_log_request_time_path', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_request_time_path (request_time, request_path)'},
+            {name = 'idx_attack_log_server_time_path', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_server_time_path (server_name, request_time, request_path)'},
+            -- 指定站点时 UA / IP 排行也要能走覆盖索引，避免按时间范围回表
+            {name = 'idx_attack_log_server_time_ua', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_server_time_ua (server_name, request_time, user_agent)'},
+            {name = 'idx_attack_log_server_time_ip', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_server_time_ip (server_name, request_time, ip)'},
             {name = 'idx_attack_log_server_type_time', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_server_type_time (server_name, attack_type, request_time, action)'},
             {name = 'idx_attack_log_attack_type_time', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_attack_type_time (attack_type, request_time)'},
             {name = 'idx_attack_log_action_time', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_action_time (action, request_time)'},
@@ -509,6 +543,9 @@ function _M.check_table(premature)
             {name = 'idx_attack_log_type_action_time', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_type_action_time (attack_type, action, request_time)'},
             -- IP 精确筛选 + 时间范围，避免先取该 IP 全部历史再回表过滤时间
             {name = 'idx_attack_log_ip_time', sql = 'ALTER TABLE attack_log ADD INDEX idx_attack_log_ip_time (ip, request_time)'},
+        }, columns = {
+            -- 存量库补生成列（虚拟列新增为元数据操作，不重建表）；URL 排行依赖该列及其索引
+            {name = 'request_path', sql = "ALTER TABLE attack_log ADD COLUMN request_path VARCHAR(512) GENERATED ALWAYS AS (LEFT(COALESCE(NULLIF(SUBSTRING_INDEX(COALESCE(request_uri, ''), '?', 1), ''), '/'), 512)) VIRTUAL COMMENT '被攻击URL聚合路径（去掉query参数）'"},
         }},
         {name = 'ip_block_log', sql = SQL_CREATE_TABLE_IP_BLOCK_LOG, indexes = {
             {name = 'idx_unique_ip_block_log_ip_start_time', sql = 'ALTER TABLE ip_block_log ADD UNIQUE INDEX idx_unique_ip_block_log_ip_start_time (ip, start_time)'},
@@ -530,17 +567,6 @@ function _M.check_table(premature)
                 end
             end
 
-            -- 兼容存量表：索引不存在时补建，已存在则跳过，可重复执行
-            for _, idx in ipairs(t.indexes or {}) do
-                local r = mysql.query(format(SQL_CHECK_INDEX, name, idx.name))
-                if r and r[1] and r[1].c == '0' then
-                    local ok = mysql.query(idx.sql, nil, DDL_TIMEOUT)
-                    if not ok then
-                        ngx.log(ngx.ERR, 'failed to create index ', idx.name, ' on table ', name)
-                    end
-                end
-            end
-
             -- 兼容存量表：旧列改名（MySQL 5.7 无 RENAME COLUMN，用 CHANGE 保留数据），已改名则跳过
             for _, rn in ipairs(t.renames or {}) do
                 local old_res = mysql.query(format(SQL_CHECK_COLUMN, name, rn.old))
@@ -557,12 +583,24 @@ function _M.check_table(premature)
             end
 
             -- 兼容存量表：列不存在时补加（例如新增的统计字段），已存在则跳过
+            -- 必须放在补索引之前：request_path 等生成列要先存在，依赖它的索引才能创建
             for _, col in ipairs(t.columns or {}) do
                 local r = mysql.query(format(SQL_CHECK_COLUMN, name, col.name))
                 if r and r[1] and r[1].c == '0' then
                     local ok = mysql.query(col.sql, nil, DDL_TIMEOUT)
                     if not ok then
                         ngx.log(ngx.ERR, 'failed to add column ', col.name, ' on table ', name)
+                    end
+                end
+            end
+
+            -- 兼容存量表：索引不存在时补建，已存在则跳过，可重复执行
+            for _, idx in ipairs(t.indexes or {}) do
+                local r = mysql.query(format(SQL_CHECK_INDEX, name, idx.name))
+                if r and r[1] and r[1].c == '0' then
+                    local ok = mysql.query(idx.sql, nil, DDL_TIMEOUT)
+                    if not ok then
+                        ngx.log(ngx.ERR, 'failed to create index ', idx.name, ' on table ', name)
                     end
                 end
             end
@@ -1006,6 +1044,7 @@ local function build_attack_log_site_filter(site_id)
     end
     return 'AND server_name IN (' .. concat(quoted, ',', 1, #names) .. ')'
 end
+_M.build_attack_log_site_filter = build_attack_log_site_filter
 
 function _M.get_today_waf_status(site_id)
     return mysql.query(bind_site_id(SQL_GET_TODAY_WAF_STATUS, site_id))
@@ -1056,6 +1095,22 @@ end
 
 function _M.get_top_attack_ip_stats(site_id, days)
     return mysql.query(bind_attack_log_site_filter(bind_days(SQL_GET_TOP_ATTACK_IP_STATS, days), site_id))
+end
+
+function _M.get_top_attack_url_stats(site_id, days)
+    local res, err = mysql.query(bind_attack_log_site_filter(bind_days(SQL_GET_TOP_ATTACK_URL_STATS, days), site_id))
+    if res then
+        return res
+    end
+    -- 存量库 check_table 尚未补完 request_path 列时回退旧表达式，避免卡片直接报错
+    if err and tostring(err):find('request_path', 1, true) then
+        return mysql.query(bind_attack_log_site_filter(bind_days(SQL_GET_TOP_ATTACK_URL_STATS_LEGACY, days), site_id))
+    end
+    return nil, err
+end
+
+function _M.get_top_attack_ua_stats(site_id, days)
+    return mysql.query(bind_attack_log_site_filter(bind_days(SQL_GET_TOP_ATTACK_UA_STATS, days), site_id))
 end
 
 function _M.get_visit_domain_rank_stats(site_id, days)

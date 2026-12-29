@@ -192,7 +192,8 @@ local function getTopAttackIpData(site_id, days)
     return items
 end
 
--- 域名排行：访问/攻击分别按 waf_status 汇总，数据来自站点日表，查询开销很小
+-- 站点排行（按站点主域名展示）：访问/攻击分别按 waf_status 汇总，数据来自站点日表，查询开销很小
+-- waf_status 只保存每个站点一行（server_name 为站点主域名），无法拆分到站点下多个域名
 local function getDomainRankData(site_id, days)
     local visit, err = sql.get_visit_domain_rank_stats(site_id, days)
     if not visit then
@@ -227,6 +228,203 @@ local function getDomainRankData(site_id, days)
 
     return {visit = normalize(visit), attack = normalize(attack)}
 end
+
+-- 攻击维度排行（URL / UA）：均来自 attack_log，统一转成 {name, value} 列表
+local function getAttackRankData(query_func, site_id, days, label)
+    local res, err = query_func(site_id, days)
+    if not res then
+        ngx.log(ngx.ERR, 'failed to get ', label, ': ', err)
+        return nil, err
+    end
+
+    local items = {}
+    for _, row in ipairs(res) do
+        items[#items + 1] = {
+            name = to_text(row.name),
+            value = tonumber(row.value) or 0,
+        }
+    end
+    if #items == 0 then
+        return empty_array
+    end
+    return items
+end
+
+-- 各区块共用的查询上下文，避免每个区块重复传 site/range/mysql 参数
+local function new_context(site_id, range, days, mysql_on, site_prefix)
+    return {
+        site_id = site_id,
+        range = range,
+        days = days,
+        mysql_on = mysql_on,
+        site_prefix = site_prefix,
+    }
+end
+
+local function merge_fields(target, fields)
+    for key, value in pairs(fields) do
+        target[key] = value
+    end
+end
+
+-- 顶部统计卡片和站点列表：SQL 失败返回 nil + 错误提示，由调用方转成失败响应
+local function buildStatsData(ctx)
+    local wafStatus
+    if ctx.mysql_on then
+        local res, err
+        if ctx.range == 'today' then
+            res, err = sql.get_today_waf_status(ctx.site_id)
+        else
+            res, err = sql.get_range_waf_status(ctx.site_id, ctx.days)
+        end
+        if not res then
+            ngx.log(ngx.ERR, 'failed to get waf status: ', err)
+            return nil, '统计数据查询失败'
+        end
+        -- 所选范围没有数据时返回空表，前端按 0 显示，避免残留上一个站点的数字
+        wafStatus = res[1] or {}
+    else
+        local dict = ngx.shared.dict_req_count
+        local prefix = ctx.site_prefix
+        local http4xx = utils.dict_get(dict, prefix .. constants.KEY_HTTP_4XX) or 0
+        local http5xx = utils.dict_get(dict, prefix .. constants.KEY_HTTP_5XX) or 0
+        local request_times = utils.dict_get(dict, prefix .. constants.KEY_REQUEST_TIMES) or 0
+        local attack_times = utils.dict_get(dict, prefix .. constants.KEY_ATTACK_TIMES) or 0
+        local block_times_attack = utils.dict_get(dict, prefix .. constants.KEY_BLOCK_TIMES_ATTACK) or 0
+        local captcha_serve_times = utils.dict_get(dict, prefix .. constants.KEY_CAPTCHA_SERVE_TIMES) or 0
+        local block_times_cc = utils.dict_get(dict, prefix .. constants.KEY_BLOCK_TIMES_CC) or 0
+        local captcha_pass_times = utils.dict_get(dict, prefix .. constants.KEY_CAPTCHA_PASS_TIMES) or 0
+        local captcha_fail_times = utils.dict_get(dict, prefix .. constants.KEY_CAPTCHA_FAIL_TIMES) or 0
+        local block_times = block_times_attack + block_times_cc
+        wafStatus = {
+            http4xx = http4xx,
+            http5xx = http5xx,
+            request_times = request_times,
+            attack_times = attack_times,
+            block_times = block_times,
+            block_times_attack = block_times_attack,
+            captcha_serve_times = captcha_serve_times,
+            block_times_cc = block_times_cc,
+            captcha_pass_times = captcha_pass_times,
+            captcha_fail_times = captcha_fail_times,
+        }
+    end
+
+    -- 4xx 去掉 WAF 自身拦截：攻击拦截和 CC 拦截都由 WAF 返回 403，会混进 4xx。
+    local http4xx = tonumber(wafStatus.http4xx) or 0
+    local waf_blocked_4xx = (tonumber(wafStatus.block_times_attack) or 0) + (tonumber(wafStatus.block_times_cc) or 0)
+    wafStatus.http4xx = http4xx > waf_blocked_4xx and http4xx - waf_blocked_4xx or 0
+
+    return {wafStatus = wafStatus, sites = config.get_sites()}
+end
+
+local function buildChartsData(ctx)
+    local trafficDataStr, attackTypeDataStr
+    if ctx.range == 'today' then
+        trafficDataStr = getRequestTraffic(ctx.site_prefix)
+        attackTypeDataStr = getAttackTypeTraffic(ctx.site_prefix)
+    else
+        local err
+        trafficDataStr, err = getRangeTrafficData(ctx.site_id, ctx.days)
+        if not trafficDataStr then
+            return nil, '流量统计查询失败'
+        end
+        attackTypeDataStr, err = getRangeAttackTypeData(ctx.site_id, ctx.days)
+        if not attackTypeDataStr then
+            return nil, '攻击类型查询失败'
+        end
+    end
+
+    return {
+        trafficData = trafficDataStr,
+        attackTypeData = attackTypeDataStr,
+        granularity = ctx.range == 'today' and 'hour' or 'day',
+    }
+end
+
+local function buildMapData(ctx)
+    local world, china = empty_array, empty_array
+    if ctx.mysql_on then
+        local res, err
+        res, err = sql.get_range_world_traffic_stats(ctx.site_id, ctx.days)
+        if not res then
+            ngx.log(ngx.ERR, 'failed to get world traffic stats: ', err)
+            return nil, '访问来源统计查询失败'
+        end
+        world = res
+
+        res, err = sql.get_range_china_traffic_stats(ctx.site_id, ctx.days)
+        if not res then
+            ngx.log(ngx.ERR, 'failed to get china traffic stats: ', err)
+            return nil, '访问来源统计查询失败'
+        end
+        china = res
+    end
+
+    return {sourceRegion = {world = world, china = china}}
+end
+
+-- 站点排行失败时只标记对应卡片，不拖垮整页统计
+local function buildDomainRankData(ctx)
+    local domainRank = {visit = empty_array, attack = empty_array}
+    local rankErrors = {}
+    if ctx.mysql_on then
+        local err
+        domainRank, err = getDomainRankData(ctx.site_id, ctx.days)
+        if not domainRank then
+            domainRank = {visit = empty_array, attack = empty_array}
+            rankErrors.domain = true
+        end
+    end
+    return {domainRank = domainRank, rankErrors = rankErrors}
+end
+
+-- 攻击排行失败只标记对应错误位，前端显示“统计查询失败”，不影响其他区块
+local function buildRankPart(ctx, field, error_key, fetch)
+    local items
+    if ctx.mysql_on then
+        items = fetch()
+    end
+    local rankErrors = {}
+    if ctx.mysql_on and not items then
+        rankErrors[error_key] = true
+    end
+    return {
+        [field] = items or empty_array,
+        rankErrors = rankErrors,
+    }
+end
+
+local function buildTopAttackIpPart(ctx)
+    return buildRankPart(ctx, 'topAttackIps', 'topAttackIp', function()
+        return getTopAttackIpData(ctx.site_id, ctx.days)
+    end)
+end
+
+local function buildAttackUrlPart(ctx)
+    return buildRankPart(ctx, 'attackUrlRank', 'attackUrl', function()
+        return getAttackRankData(sql.get_top_attack_url_stats, ctx.site_id, ctx.days, 'top attack url stats')
+    end)
+end
+
+local function buildAttackUaPart(ctx)
+    return buildRankPart(ctx, 'attackUaRank', 'attackUa', function()
+        return getAttackRankData(sql.get_top_attack_ua_stats, ctx.site_id, ctx.days, 'top attack ua stats')
+    end)
+end
+
+local PART_BUILDERS = {
+    stats = buildStatsData,
+    charts = buildChartsData,
+    map = buildMapData,
+    domainRank = buildDomainRankData,
+    topAttackIp = buildTopAttackIpPart,
+    attackUrl = buildAttackUrlPart,
+    attackUa = buildAttackUaPart,
+}
+
+-- 旧页面未传 part 时一次性返回主统计区数据，保持兼容
+local LEGACY_PART_NAMES = {'stats', 'charts', 'map', 'domainRank'}
 
 function _M.do_request()
     local response = {code = 200, data = {}, msg = ""}
@@ -273,111 +471,38 @@ function _M.do_request()
             ngx.say(cjson_encode(response))
         end
 
-        local trafficDataStr
-        local attackTypeDataStr
-        if range == 'today' then
-            trafficDataStr = getRequestTraffic(site_prefix)
-            attackTypeDataStr = getAttackTypeTraffic(site_prefix)
-        else
-            local err
-            trafficDataStr, err = getRangeTrafficData(site_id, days)
-            if not trafficDataStr then
-                fail('流量统计查询失败')
-                return
-            end
-
-            attackTypeDataStr, err = getRangeAttackTypeData(site_id, days)
-            if not attackTypeDataStr then
-                fail('攻击类型查询失败')
-                return
-            end
+        local part = args['part']
+        if type(part) ~= 'string' then
+            part = nil
         end
 
-        local data = {}
-        data.trafficData = trafficDataStr
-        data.attackTypeData = attackTypeDataStr
-        data.sites = config.get_sites()
-        data.granularity = range == 'today' and 'hour' or 'day'
-        data.mysql = mysql_on
-
-        local wafStatus = {}
-        local world = {}
-        local china = {}
-        local topAttackIps = empty_array
-        local domainRank = {visit = empty_array, attack = empty_array}
-
-        if mysql_on then
-            local res, err
-            if range == 'today' then
-                res, err = sql.get_today_waf_status(site_id)
-            else
-                res, err = sql.get_range_waf_status(site_id, days)
-            end
-            if not res then
-                ngx.log(ngx.ERR, 'failed to get waf status: ', err)
-                fail('统计数据查询失败')
-                return
-            end
-            -- 所选范围没有数据时返回空表，前端按 0 显示，避免残留上一个站点的数字
-            wafStatus = res[1] or {}
-
-            res, err = sql.get_range_world_traffic_stats(site_id, days)
-            if not res then
-                ngx.log(ngx.ERR, 'failed to get world traffic stats: ', err)
-                fail('访问来源统计查询失败')
-                return
-            end
-            world = res
-
-            res, err = sql.get_range_china_traffic_stats(site_id, days)
-            if not res then
-                ngx.log(ngx.ERR, 'failed to get china traffic stats: ', err)
-                fail('访问来源统计查询失败')
-                return
-            end
-            china = res
-
-            topAttackIps, err = getTopAttackIpData(site_id, days)
-            if not topAttackIps then
-                fail('攻击来源 IP 统计查询失败')
+        local ctx = new_context(site_id, range, days, mysql_on, site_prefix)
+        local builder = part and PART_BUILDERS[part]
+        if builder then
+            -- 各统计区块拆成独立请求，前端并行加载；单项慢查询或失败不影响其他区块
+            local fields, errmsg = builder(ctx)
+            if not fields then
+                fail(errmsg or '统计数据查询失败')
                 return
             end
 
-            domainRank, err = getDomainRankData(site_id, days)
-            if not domainRank then
-                fail('域名排行统计查询失败')
-                return
-            end
-        else
-            local dict = ngx.shared.dict_req_count
-
-            local http4xx = utils.dict_get(dict, site_prefix .. constants.KEY_HTTP_4XX) or 0
-            local http5xx = utils.dict_get(dict, site_prefix .. constants.KEY_HTTP_5XX) or 0
-            local request_times = utils.dict_get(dict, site_prefix .. constants.KEY_REQUEST_TIMES) or 0
-            local attack_times = utils.dict_get(dict, site_prefix .. constants.KEY_ATTACK_TIMES) or 0
-            local block_times_attack = utils.dict_get(dict, site_prefix .. constants.KEY_BLOCK_TIMES_ATTACK) or 0
-            local captcha_serve_times = utils.dict_get(dict, site_prefix .. constants.KEY_CAPTCHA_SERVE_TIMES) or 0
-            local block_times_cc = utils.dict_get(dict, site_prefix .. constants.KEY_BLOCK_TIMES_CC) or 0
-            local captcha_pass_times = utils.dict_get(dict, site_prefix .. constants.KEY_CAPTCHA_PASS_TIMES) or 0
-            local captcha_fail_times = utils.dict_get(dict, site_prefix .. constants.KEY_CAPTCHA_FAIL_TIMES) or 0
-
-            local block_times = block_times_attack + block_times_cc
-
-            wafStatus = {http4xx = http4xx, http5xx = http5xx, request_times = request_times,
-                        attack_times = attack_times, block_times = block_times, block_times_attack = block_times_attack,
-                        captcha_serve_times = captcha_serve_times, block_times_cc = block_times_cc, captcha_pass_times = captcha_pass_times,
-                        captcha_fail_times = captcha_fail_times}
+            local data = {mysql = mysql_on}
+            merge_fields(data, fields)
+            response.data = data
+            ngx.say(cjson_encode(response))
+            return
         end
 
-        -- 4xx 去掉 WAF 自身拦截：攻击拦截和 CC 拦截都由 WAF 返回 403，会混进 4xx。
-        local http4xx = tonumber(wafStatus.http4xx) or 0
-        local waf_blocked_4xx = (tonumber(wafStatus.block_times_attack) or 0) + (tonumber(wafStatus.block_times_cc) or 0)
-        wafStatus.http4xx = http4xx > waf_blocked_4xx and http4xx - waf_blocked_4xx or 0
-
-        data.sourceRegion = {world = world, china = china}
-        data.wafStatus = wafStatus
-        data.topAttackIps = topAttackIps
-        data.domainRank = domainRank
+        -- 兼容未传 part 的旧页面：按原结构一次性返回主统计区数据
+        local data = {mysql = mysql_on}
+        for _, name in ipairs(LEGACY_PART_NAMES) do
+            local fields, errmsg = PART_BUILDERS[name](ctx)
+            if not fields then
+                fail(errmsg or '统计数据查询失败')
+                return
+            end
+            merge_fields(data, fields)
+        end
         response.data = data
     end
 

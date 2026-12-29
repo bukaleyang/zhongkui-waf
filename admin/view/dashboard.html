@@ -33,10 +33,12 @@
 			#topAttackIp .top-ip-location {color: #999; font-size: 0.86em;}
 			#topAttackIp .top-ip-count {width: 22%; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums;}
 			.dashboard-filter-select {width: 100%; margin: 0;}
+			.dashboard-filter-row > div:first-child .dashboard-filter-select {margin-left: 10px; width: calc(100% - 10px);}
 			#topAttackIp {min-height: 400px; display: flex; flex-direction: column;}
 			#topAttackIp .empty-tip {margin: auto 0;}
 			@media screen and (max-width: 767px) {
 				#traffic, #attackType, #china, #topAttackIp {min-height: 300px !important;}
+				.dashboard-filter-row > div .dashboard-filter-select {margin-left: 10px; width: calc(100% - 10px);}
 			}
 		</style>
 	</head>
@@ -44,17 +46,17 @@
 		<div class="layui-row layui-col-space10">
 			<div class="layui-col-md12">
 				<div class="layui-card">
-					<div class="layui-card-body" style="padding: 10px 20px;">
+					<div class="layui-card-body" style="padding: 10px 0;">
 						<form class="layui-form">
-							<div class="layui-row layui-col-space10">
-								<div class="layui-col-xs12 layui-col-sm6 layui-col-md2">
+							<div class="layui-row layui-col-space10 dashboard-filter-row">
+								<div class="layui-col-xs12 layui-col-sm4 layui-col-md2">
 									<div class="layui-input-inline dashboard-filter-select">
 										<select name="siteId" id="siteId" lay-filter="site_filter" lay-search>
 											<option value="0">全部站点</option>
 										</select>
 									</div>
 								</div>
-								<div class="layui-col-xs12 layui-col-sm6 layui-col-md2">
+								<div class="layui-col-xs12 layui-col-sm4 layui-col-md2">
 									<div class="layui-input-inline dashboard-filter-select">
 										<select name="range" id="range" lay-filter="range_filter">
 											<option value="today">今天</option>
@@ -205,7 +207,7 @@
 		<div class="layui-row layui-col-space10">
 			<div class="layui-col-xs12 layui-col-md6">
 				<div class="layui-card">
-					<div class="layui-card-header">访问域名</div>
+					<div class="layui-card-header">访问站点</div>
 					<div class="layui-card-body">
 						<div class="rank-list" id="visitDomainRank"></div>
 					</div>
@@ -213,9 +215,27 @@
 			</div>
 			<div class="layui-col-xs12 layui-col-md6">
 				<div class="layui-card">
-					<div class="layui-card-header">攻击域名</div>
+					<div class="layui-card-header">攻击站点</div>
 					<div class="layui-card-body">
 						<div class="rank-list" id="attackDomainRank"></div>
+					</div>
+				</div>
+			</div>
+		</div>
+		<div class="layui-row layui-col-space10">
+			<div class="layui-col-xs12 layui-col-md6">
+				<div class="layui-card">
+					<div class="layui-card-header">被攻击 URL</div>
+					<div class="layui-card-body">
+						<div class="rank-list" id="attackUrlRank"></div>
+					</div>
+				</div>
+			</div>
+			<div class="layui-col-xs12 layui-col-md6">
+				<div class="layui-card">
+					<div class="layui-card-header">攻击来源 UA</div>
+					<div class="layui-card-body">
+						<div class="rank-list" id="attackUaRank"></div>
 					</div>
 				</div>
 			</div>
@@ -230,7 +250,6 @@
 			layui.use(['form','jquery','popup','echarts','laytpl','element'], function() {
 				var $ = layui.$;
 				var form = layui.form;
-				var layer = layui.layer;
 				var popup = layui.popup;
 				var echarts = layui.echarts;
 				var laytpl = layui.laytpl;
@@ -240,6 +259,8 @@
 				var chinaData = [];
 				var mysqlDisabled = false;
 				var trafficGranularity = 'hour';
+				var trafficEl = document.getElementById('traffic');
+				var attackTypeEl = document.getElementById('attackType');
 				var mapEl = document.getElementById('china');
 				var mapChart = echarts.init(mapEl);
 				// 地图静态配置和注册状态；地图 JSON 加载完成后再渲染，避免 setOption 早于 registerMap
@@ -270,7 +291,7 @@
 					'<td class="top-ip-rank-cell"><span class="top-ip-rank">{{= index + 1 }}</span></td>',
 					'<td class="top-ip-link-cell"><a href="javascript:;" class="top-ip-link" data-ip="{{= item.ip }}" title="{{= item.ip }}">{{= item.ip }}</a></td>',
 					'<td class="top-ip-location" title="{{= item.location || \'-\' }}">{{= item.location || \'-\' }}</td>',
-					'<td class="top-ip-count" title="最近攻击时间：{{= item.last_attack_time }}">{{= item.display }} 次</td>',
+					'<td class="top-ip-count" title="最近攻击时间：{{= item.last_attack_time }}">{{= item.display }}</td>',
 					'</tr>',
 					'{{# }); }}',
 					'</tbody></table>'
@@ -285,23 +306,29 @@
 					$(selector).text(formatCount(value));
 				}
 
-				function setChartEmpty(target, empty) {
+				function setChartTip(target, text) {
 					var chart = $(target);
 					var tip = chart.find('.chart-empty');
 					if (!tip.length) {
-						tip = $('<div class="chart-empty">暂无数据</div>').appendTo(chart);
+						tip = $('<div class="chart-empty"></div>').appendTo(chart);
 					}
-					tip.css('display', empty ? 'flex' : 'none');
+					tip.text(text || '');
+					tip.css('display', text ? 'flex' : 'none');
 				}
 
-				function emptyTipHtml(mysqlDisabled) {
-					return '<div class="empty-tip">' + (mysqlDisabled ? '未开启 MySQL，暂无数据' : '暂无数据') + '</div>';
+				function emptyTipHtml(mysqlDisabled, failed) {
+					var text = failed ? '统计查询失败' : (mysqlDisabled ? '未开启 MySQL，暂无数据' : '暂无数据');
+					return '<div class="empty-tip">' + text + '</div>';
 				}
 
-				function renderTopAttackIp(list, mysqlDisabled) {
+				function loadingTipHtml() {
+					return '<div class="empty-tip">加载中...</div>';
+				}
+
+				function renderTopAttackIp(list, mysqlDisabled, failed) {
 					var container = $('#topAttackIp');
 					if (!list.length) {
-						container.html(emptyTipHtml(mysqlDisabled));
+						container.html(emptyTipHtml(mysqlDisabled, failed));
 						return;
 					}
 					var rows = list.map(function(item) {
@@ -317,10 +344,10 @@
 					});
 				}
 
-				function renderDomainRank(target, list, mysqlDisabled) {
+				function renderRankList(target, list, mysqlDisabled, nameKey, failed) {
 					var container = $(target);
 					if (!list.length) {
-						container.html(emptyTipHtml(mysqlDisabled));
+						container.html(emptyTipHtml(mysqlDisabled, failed));
 						return;
 					}
 					var max = list.reduce(function(current, item) {
@@ -328,7 +355,7 @@
 					}, 0);
 					var rows = list.map(function(item) {
 						return {
-							name: item.server_name || '',
+							name: item[nameKey || 'name'] || '',
 							value: Number(item.value) || 0,
 							display: formatCount(item.value)
 						};
@@ -397,7 +424,12 @@
 						});
 					}
 
-					setChartEmpty(mapEl, convertedData.length === 0);
+					setChartTip(
+						mapEl,
+						convertedData.length === 0
+							? (mysqlDisabled ? '未开启 MySQL，暂无数据' : '暂无数据')
+							: ''
+					);
 
 					// 地图文件未加载或当前地图未注册时只更新排行，等注册回调里再渲染地图
 					if (mapBaseOption && mapRegistered[mapType]) {
@@ -468,7 +500,7 @@
 					updateMapData();
 				}, "json");
 
-				var trafficChart = echarts.init(document.getElementById('traffic'));
+				var trafficChart = echarts.init(trafficEl);
 				var trafficOption = {
 					// 折线从左到右渐进绘制的入场动画
 					animationDuration: 700,
@@ -537,7 +569,7 @@
 
 				trafficChart.setOption(trafficOption);
 
-				var attackTypeChart = echarts.init(document.getElementById('attackType'));
+				var attackTypeChart = echarts.init(attackTypeEl);
 				var attackTypeOption = {
 					legend: {
 						icon: 'rect',
@@ -623,126 +655,187 @@
 					return selectionReset;
 				}
 
+				// 统一区块请求：失败只回调当前区块，快速切换站点/时间时丢弃过期响应
+				function loadPart(siteId, range, seq, part, onData, onFail) {
+					$.get('/dashboard', {siteId: siteId, range: range, part: part}, function(res) {
+						if (seq !== loadSeq) {
+							return;
+						}
+						if (!res || res.code != 200) {
+							if (onFail) {
+								onFail(res ? res.msg : '数据加载失败');
+							}
+							return;
+						}
+						onData(res.data || {});
+					}, "json").fail(function() {
+						if (seq !== loadSeq) {
+							return;
+						}
+						if (onFail) {
+							onFail('数据加载失败');
+						}
+					});
+				}
+
+				function applyStatsData(data) {
+					var wafStatus = data.wafStatus || {};
+
+					// 未开启 MySQL 时历史范围不可用，禁用并回到今天；MySQL 恢复后重新启用
+					var rangeDisabled = data.mysql === false;
+					mysqlDisabled = rangeDisabled;
+					var rangeStateChanged = false;
+					if (rangeDisabled !== rangeOptionsDisabled) {
+						rangeOptionsDisabled = rangeDisabled;
+						$('#range option[value="7d"], #range option[value="30d"]')
+							.prop('disabled', rangeDisabled)
+							.attr('disabled', rangeDisabled ? 'disabled' : null);
+						rangeStateChanged = true;
+					}
+					if (rangeDisabled && $('#range').val() !== 'today') {
+						$('#range').val('today');
+						rangeStateChanged = true;
+					}
+					if (rangeStateChanged) {
+						form.render('select');
+						bindSiteSearch($('#siteId'));
+					}
+
+					// 当前选中的站点已被删除时回到全部站点并重新加载，避免显示已删除站点的数据
+					if (renderSites(data.sites)) {
+						return false;
+					}
+
+					var request_times = Number(wafStatus.request_times) || 0;
+					var http4xx = Number(wafStatus.http4xx) || 0;
+					var http5xx = Number(wafStatus.http5xx) || 0;
+
+					var http4xxPercent = request_times > 0 ? http4xx / request_times : 0;
+					var http5xxPercent = request_times > 0 ? http5xx / request_times : 0;
+
+					setCount('#request_times', request_times);
+					setCount('#block_times', wafStatus.block_times);
+					setCount('#block_times_attack', wafStatus.block_times_attack);
+					setCount('#captcha_serve_times', wafStatus.captcha_serve_times);
+					setCount('#block_times_cc', wafStatus.block_times_cc);
+					setCount('#captcha_pass_times', wafStatus.captcha_pass_times);
+					setCount('#captcha_fail_times', wafStatus.captcha_fail_times);
+					setCount('#http4xx', http4xx);
+					setCount('#http5xx', http5xx);
+					$('#http4xxPercent').text((http4xxPercent > 0 ? http4xxPercent.toFixed(2) : 0) + '%');
+					$('#http5xxPercent').text((http5xxPercent > 0 ? http5xxPercent.toFixed(2) : 0) + '%');
+					return true;
+				}
+
+				function renderChartsData(data) {
+					trafficGranularity = data.granularity || 'hour';
+
+					// 切换站点/时间后整体重绘，复用从左到右的入场动画，避免新旧数据形变
+					var trafficSource = JSON.parse(data.trafficData);
+					trafficOption.dataset.source = trafficSource;
+					trafficChart.clear();
+					trafficChart.setOption(trafficOption);
+
+					var trafficHasData = trafficSource.length > 1 && trafficSource.slice(1).some(function(row) {
+						return Number(row[1]) > 0 || Number(row[2]) > 0 || Number(row[3]) > 0;
+					});
+					setChartTip(trafficEl, trafficHasData ? '' : '暂无数据');
+
+					var attackTypeData = JSON.parse(data.attackTypeData);
+					attackTypeChart.setOption({
+						series: [
+							{
+								data: attackTypeData
+							}
+						]
+					});
+					var attackTypeHasData = attackTypeData.some(function(item) {
+						return Number(item.value) > 0;
+					});
+					setChartTip(attackTypeEl, attackTypeHasData ? '' : '暂无数据');
+				}
+
+				function applyMapData(data) {
+					mysqlDisabled = data.mysql === false;
+					var sourceRegion = data.sourceRegion || {};
+					worldData = Array.isArray(sourceRegion.world) ? sourceRegion.world : [];
+					chinaData = Array.isArray(sourceRegion.china) ? sourceRegion.china : [];
+					updateMapData();
+				}
+
+				function renderDomainRankPart(data) {
+					var rankErrors = data.rankErrors || {};
+					var domainRank = data.domainRank || {};
+					var domainFailed = !!rankErrors.domain;
+					var rangeDisabled = data.mysql === false;
+					renderRankList('#visitDomainRank', Array.isArray(domainRank.visit) ? domainRank.visit : [], rangeDisabled, 'server_name', domainFailed);
+					renderRankList('#attackDomainRank', Array.isArray(domainRank.attack) ? domainRank.attack : [], rangeDisabled, 'server_name', domainFailed);
+				}
+
+				// URL / UA 排行结构一致，复用同一套请求与失败处理
+				function loadAttackRankPart(siteId, range, seq, part, field, target) {
+					loadPart(siteId, range, seq, part, function(data) {
+						renderRankList(
+							target,
+							Array.isArray(data[field]) ? data[field] : [],
+							data.mysql === false,
+							undefined,
+							!!(data.rankErrors && data.rankErrors[part])
+						);
+					}, function() {
+						renderRankList(target, [], false, undefined, true);
+					});
+				}
+
 				function loadDashboard() {
 					var siteId = $('#siteId').val() || 0;
 					var range = $('#range').val() || 'today';
-
 					var seq = ++loadSeq;
-					var loading = layer.load(1, {shade: 0.1});
 
-					$.get('/dashboard', {siteId: siteId, range: range}, function (res) {
-						layer.close(loading);
+					// 所有区块独立异步加载：先展示各自的加载态，任一区块失败或缓慢都不阻塞其他区块
+					$('#topAttackIp, #visitDomainRank, #attackDomainRank, #attackUrlRank, #attackUaRank, #rank').html(loadingTipHtml());
+					setChartTip(trafficEl, '加载中...');
+					setChartTip(attackTypeEl, '加载中...');
+					setChartTip(mapEl, '加载中...');
 
-						// 快速切换站点或时间时丢弃旧响应，避免旧数据覆盖新数据
-						if (seq !== loadSeq) {
-							return;
-						}
-
-						if (!res || res.code != 200) {
-							popup.failure(res ? res.msg : '数据加载失败');
-							return;
-						}
-
-						var data = res.data;
-						var wafStatus = data.wafStatus || {};
-						var sourceRegion = data.sourceRegion;
-						trafficGranularity = data.granularity || 'hour';
-
-						// 未开启 MySQL 时历史范围不可用，禁用并回到今天；MySQL 恢复后重新启用
-						var rangeDisabled = data.mysql === false;
-						mysqlDisabled = rangeDisabled;
-						var rangeStateChanged = false;
-						if (rangeDisabled !== rangeOptionsDisabled) {
-							rangeOptionsDisabled = rangeDisabled;
-							$('#range option[value="7d"], #range option[value="30d"]')
-								.prop('disabled', rangeDisabled)
-								.attr('disabled', rangeDisabled ? 'disabled' : null);
-							rangeStateChanged = true;
-						}
-						if (rangeDisabled && $('#range').val() !== 'today') {
-							$('#range').val('today');
-							rangeStateChanged = true;
-						}
-						if (rangeStateChanged) {
-							form.render('select');
-							bindSiteSearch($('#siteId'));
-						}
-
-						// 当前选中的站点已被删除时回到全部站点并重新加载，避免显示已删除站点的数据
-						if (renderSites(data.sites)) {
+					loadPart(siteId, range, seq, 'stats', function(data) {
+						if (applyStatsData(data) === false) {
 							loadDashboard();
-							return;
 						}
-
-						var request_times = Number(wafStatus.request_times) || 0;
-						var http4xx = Number(wafStatus.http4xx) || 0;
-						var http5xx = Number(wafStatus.http5xx) || 0;
-
-						var http4xxPercent = request_times > 0 ? http4xx / request_times : 0;
-						var http5xxPercent = request_times > 0 ? http5xx / request_times : 0;
-
-						setCount('#request_times', request_times);
-						setCount('#block_times', wafStatus.block_times);
-						setCount('#block_times_attack', wafStatus.block_times_attack);
-						setCount('#captcha_serve_times', wafStatus.captcha_serve_times);
-						setCount('#block_times_cc', wafStatus.block_times_cc);
-						setCount('#captcha_pass_times', wafStatus.captcha_pass_times);
-						setCount('#captcha_fail_times', wafStatus.captcha_fail_times);
-						setCount('#http4xx', http4xx);
-						setCount('#http5xx', http5xx);
-						$('#http4xxPercent').text((http4xxPercent > 0 ? http4xxPercent.toFixed(2) : 0) + '%');
-						$('#http5xxPercent').text((http5xxPercent > 0 ? http5xxPercent.toFixed(2) : 0) + '%');
-
-						if (sourceRegion) {
-							worldData = sourceRegion.world;
-							chinaData = sourceRegion.china;
-							if (Array.isArray(worldData) == false) {
-								worldData = [];
-							}
-							if (Array.isArray(chinaData) == false) {
-								chinaData = [];
-							}
-						}
-
-						updateMapData();
-
-						// 切换站点/时间后整体重绘，复用从左到右的入场动画，避免新旧数据形变
-						var trafficSource = JSON.parse(data.trafficData);
-						trafficOption.dataset.source = trafficSource;
-						trafficChart.clear();
-						trafficChart.setOption(trafficOption);
-
-						var trafficHasData = trafficSource.length > 1 && trafficSource.slice(1).some(function(row) {
-							return Number(row[1]) > 0 || Number(row[2]) > 0 || Number(row[3]) > 0;
-						});
-						setChartEmpty(document.getElementById('traffic'), !trafficHasData);
-
-						var attackTypeData = JSON.parse(data.attackTypeData);
-						attackTypeChart.setOption({
-							series: [
-								{
-									data: attackTypeData
-								}
-							]
-						});
-						var attackTypeHasData = attackTypeData.some(function(item) {
-							return Number(item.value) > 0;
-						});
-						setChartEmpty(document.getElementById('attackType'), !attackTypeHasData);
-
-						renderTopAttackIp(Array.isArray(data.topAttackIps) ? data.topAttackIps : [], rangeDisabled);
-
-						var domainRank = data.domainRank || {};
-						renderDomainRank('#visitDomainRank', Array.isArray(domainRank.visit) ? domainRank.visit : [], rangeDisabled);
-						renderDomainRank('#attackDomainRank', Array.isArray(domainRank.attack) ? domainRank.attack : [], rangeDisabled);
-					}, "json").fail(function () {
-						// 请求异常时兜底关闭加载层，避免遮罩卡住页面
-						layer.close(loading);
-						if (seq !== loadSeq) {
-							return;
-						}
-						popup.failure('数据加载失败');
+					}, function(msg) {
+						popup.failure(msg || '数据加载失败');
 					});
+
+					loadPart(siteId, range, seq, 'charts', renderChartsData, function() {
+						trafficChart.clear();
+						attackTypeChart.clear();
+						setChartTip(trafficEl, '统计查询失败');
+						setChartTip(attackTypeEl, '统计查询失败');
+					});
+
+					loadPart(siteId, range, seq, 'map', applyMapData, function() {
+						mapChart.clear();
+						setChartTip(mapEl, '统计查询失败');
+						$('#rank').html(emptyTipHtml(false, true));
+					});
+
+					loadPart(siteId, range, seq, 'domainRank', renderDomainRankPart, function() {
+						renderRankList('#visitDomainRank', [], false, 'server_name', true);
+						renderRankList('#attackDomainRank', [], false, 'server_name', true);
+					});
+
+					loadPart(siteId, range, seq, 'topAttackIp', function(data) {
+						renderTopAttackIp(
+							Array.isArray(data.topAttackIps) ? data.topAttackIps : [],
+							data.mysql === false,
+							!!(data.rankErrors && data.rankErrors.topAttackIp)
+						);
+					}, function() {
+						renderTopAttackIp([], false, true);
+					});
+
+					loadAttackRankPart(siteId, range, seq, 'attackUrl', 'attackUrlRank', '#attackUrlRank');
+					loadAttackRankPart(siteId, range, seq, 'attackUa', 'attackUaRank', '#attackUaRank');
 				}
 
 				loadDashboard();
@@ -759,15 +852,21 @@
 					updateMapData();
 				});
 
-				// 点击 IP 打开攻击事件页并按该 IP 与当前时间范围筛选
+				// 点击 IP 打开攻击事件页并按该 IP、当前站点和时间范围筛选
 				$(document).on('click', '#topAttackIp .top-ip-link', function() {
 					var ip = $(this).attr('data-ip');
 					if (!ip) {
 						return;
 					}
-					var query = '?ip=' + encodeURIComponent(ip) + '&range=' + encodeURIComponent($('#range').val() || 'today');
+					var siteId = $('#siteId').val() || '0';
+					var range = $('#range').val() || 'today';
+					var query = '?ip=' + encodeURIComponent(ip)
+						+ '&range=' + encodeURIComponent(range)
+						+ '&siteId=' + encodeURIComponent(siteId);
 					if (window.parent && window.parent !== window && window.parent.layui && window.parent.layui.admin) {
-						window.parent.layui.admin.jump('events-ip-' + ip, '攻击事件', 'view/events.html' + query);
+						// tab id 带上筛选条件，避免同 IP 切换站点/时间范围后复用旧标签页
+						var tabId = 'events-ip-' + encodeURIComponent(ip) + '-' + encodeURIComponent(range) + '-' + encodeURIComponent(siteId);
+						window.parent.layui.admin.jump(tabId, '攻击事件 - ' + ip, 'view/events.html' + query);
 					} else {
 						window.location.href = 'events.html' + query;
 					}
