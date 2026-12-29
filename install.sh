@@ -18,14 +18,112 @@ LEGO_VERSION=5.5.2
 LEGO_LINUX_AMD64_SHA256=2a35505089e7772c92e1e9ac144df91151ef2eca8568630db0ff91fca06d9bef
 LEGO_LINUX_ARM64_SHA256=15b14ec2ab14fde69cc8396eb0204c5ce4327e31a486953225a6059b26db3e8c
 
-cd /usr/local/src
-if [ ! -x "openresty-1.31.9.1.tar.gz" ]; then
-    wget https://openresty.org/download/openresty-1.31.9.1.tar.gz
+# =================OpenSSL 版本判定start=================
+# 系统 OpenSSL >= 3.5.10 且带开发头文件时动态链接系统库；
+# 否则下载并静态编译 3.5.10（源码通过 --with-openssl 编入 nginx，不安装共享库）。
+OPENSSL_MIN="${SSL_VERSION:-3.5.10}"
+OPENSSL_URL1="https://www.openssl.org/source/openssl-$OPENSSL_MIN.tar.gz"
+OPENSSL_URL2="https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_MIN/openssl-$OPENSSL_MIN.tar.gz"
+
+ver_ge() {   # ver_ge A B  =>  A >= B
+    [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]
+}
+
+# 以头文件版本为准：configure 编译时用的是头文件和库，不是 openssl 命令行
+openssl_header_ver() {
+    local h="" v=""
+    for h in /usr/include/openssl/opensslv.h \
+             /usr/local/include/openssl/opensslv.h \
+             /usr/include/*/openssl/opensslv.h; do
+        [ -f "$h" ] && break
+        h=""
+    done
+    [ -n "$h" ] || return 1
+
+    v=$(sed -n 's/^# *define *OPENSSL_VERSION_STR *"\([^"]*\)".*/\1/p' "$h" | head -n1)
+    [ -n "$v" ] || v=$(openssl version 2>/dev/null | awk '{print $2}')
+    [ -n "$v" ] || return 1
+    printf '%s\n' "$v"
+}
+
+SSL_OPT=""
+SYS_SSL_VER=$(openssl_header_ver 2>/dev/null)
+
+if [ -n "$SYS_SSL_VER" ] && ver_ge "$SYS_SSL_VER" "$OPENSSL_MIN"; then
+    echo -e "\033[34m[OpenSSL] 系统 $SYS_SSL_VER >= $OPENSSL_MIN，动态链接系统库\033[0m"
+else
+    echo -e "\033[33m[OpenSSL] 系统 ${SYS_SSL_VER:-未知} < $OPENSSL_MIN 或无开发头文件，改为静态编译 $OPENSSL_MIN\033[0m"
+    # OpenSSL Configure 需要 Perl 的 FindBin 和 IPC::Cmd；RPM 系精简安装
+    # 把 IPC::Cmd 拆到 perl-IPC-Cmd 包，缺了会等到 configure 阶段才报错。
+    command -v perl >/dev/null 2>&1 || {
+        echo -e "\033[31m[OpenSSL] 未找到 perl，静态编译 OpenSSL 需要 Perl 5\033[0m"
+        exit 1
+    }
+    perl -MFindBin -e1 >/dev/null 2>&1 || {
+        echo -e "\033[31m[OpenSSL] perl 缺少核心模块 FindBin（$(command -v perl)），请安装完整 perl\033[0m"
+        exit 1
+    }
+    perl -MIPC::Cmd -e1 >/dev/null 2>&1 || {
+        echo -e "\033[31m[OpenSSL] perl 缺少核心模块 IPC::Cmd（$(command -v perl)）；RHEL/CentOS/Alma/Rocky/openEuler 请执行 dnf install -y perl-IPC-Cmd（老系统用 yum），Debian/Ubuntu 请安装 perl 包\033[0m"
+        exit 1
+    }
+    cd /usr/local/src || exit 1
+    ssl_tar="openssl-$OPENSSL_MIN.tar.gz"
+
+    if [ ! -f "openssl-$OPENSSL_MIN/Configure" ]; then
+        # 复用已下载的完整包；上次中断留下的不完整包先删掉
+        if [ -f "$ssl_tar" ] && ! gzip -t "$ssl_tar" 2>/dev/null; then
+            echo -e "\033[33m[OpenSSL] $ssl_tar 不完整，重新下载\033[0m"
+            rm -f "$ssl_tar"
+        fi
+
+        if [ ! -f "$ssl_tar" ]; then
+            if ! wget -O "$ssl_tar" "$OPENSSL_URL1"; then
+                echo -e "\033[33m[OpenSSL] 官方源下载失败，改用 GitHub 镜像\033[0m"
+                if ! wget -O "$ssl_tar" "$OPENSSL_URL2"; then
+                    rm -f "$ssl_tar"
+                    echo -e "\033[31m[OpenSSL] 下载 $OPENSSL_MIN 源码失败，请检查网络后重试\033[0m"
+                    exit 1
+                fi
+            fi
+        fi
+
+        if ! gzip -t "$ssl_tar" 2>/dev/null; then
+            rm -f "$ssl_tar"
+            echo -e "\033[31m[OpenSSL] $ssl_tar 校验失败（下载不完整），请重试\033[0m"
+            exit 1
+        fi
+
+        tar zxf "$ssl_tar" || {
+            rm -rf "openssl-$OPENSSL_MIN"
+            echo -e "\033[31m[OpenSSL] 解压 $ssl_tar 失败\033[0m"
+            exit 1
+        }
+    fi
+    SSL_OPT="--with-openssl=/usr/local/src/openssl-$OPENSSL_MIN --with-openssl-opt=no-tests"
 fi
-tar zxf openresty-1.31.9.1.tar.gz
-cd openresty-1.31.9.1
+# =================OpenSSL 版本判定end=================
+
+cd /usr/local/src || exit 1
+if [ -f "openresty-1.31.9.1.tar.gz" ] && ! gzip -t "openresty-1.31.9.1.tar.gz" 2>/dev/null; then
+    echo -e "\033[33m[openresty] openresty-1.31.9.1.tar.gz 不完整，重新下载\033[0m"
+    rm -f "openresty-1.31.9.1.tar.gz"
+fi
+if [ ! -f "openresty-1.31.9.1.tar.gz" ]; then
+    wget -O "openresty-1.31.9.1.tar.gz" https://openresty.org/download/openresty-1.31.9.1.tar.gz || {
+        rm -f "openresty-1.31.9.1.tar.gz"
+        echo -e "\033[31m[openresty] 下载源码失败，请检查网络后重试\033[0m"
+        exit 1
+    }
+fi
+tar zxf openresty-1.31.9.1.tar.gz || {
+    echo -e "\033[31m[openresty] 解压源码失败\033[0m"
+    exit 1
+}
+cd openresty-1.31.9.1 || exit 1
 
 ./configure --prefix=$OPENRESTY_PATH \
+$SSL_OPT \
 --with-http_ssl_module \
 --with-http_v2_module \
 --with-http_realip_module \
@@ -39,9 +137,19 @@ cd openresty-1.31.9.1
 --without-http_fastcgi_module \
 --without-mail_pop3_module \
 --without-mail_imap_module \
---without-mail_smtp_module
+--without-mail_smtp_module || {
+    echo -e "\033[31m[openresty] configure 失败，请检查上面的错误输出\033[0m"
+    exit 1
+}
 
-make && make install
+make || {
+    echo -e "\033[31m[openresty] make 失败，请检查上面的错误输出\033[0m"
+    exit 1
+}
+make install || {
+    echo -e "\033[31m[openresty] make install 失败\033[0m"
+    exit 1
+}
 echo -e "\033[34m[openresty安装成功]\033[0m"
 
 
@@ -172,11 +280,11 @@ echo -e "\033[34m[lego v${LEGO_VERSION}安装并校验成功]\033[0m"
 
 
 cd /usr/local/src
-if [ ! -x "libmaxminddb-1.7.1.tar.gz" ]; then
-    wget https://github.com/maxmind/libmaxminddb/releases/download/1.7.1/libmaxminddb-1.7.1.tar.gz
+if [ ! -x "libmaxminddb-1.14.1.tar.gz" ]; then
+    wget https://github.com/maxmind/libmaxminddb/releases/download/1.14.1/libmaxminddb-1.14.1.tar.gz
 fi
-tar -zxf libmaxminddb-1.7.1.tar.gz
-cd ./libmaxminddb-1.7.1
+tar -zxf libmaxminddb-1.14.1.tar.gz
+cd ./libmaxminddb-1.14.1
 ./configure
 make && make install
 echo /usr/local/lib >> /etc/ld.so.conf.d/local.conf
