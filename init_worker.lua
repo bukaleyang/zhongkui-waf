@@ -28,6 +28,54 @@ local is_system_option_on = config.is_system_option_on
 local get_system_config = config.get_system_config
 
 local prefix = "waf_rules_hits:"
+local worker_id = ngx.worker.id()
+
+local QPS_PREFIX = constants.KEY_QPS_PREFIX
+local QPS_PREFIX_LEN = #QPS_PREFIX
+
+local function is_legacy_qps_key(key)
+    if string.sub(key, 1, QPS_PREFIX_LEN) == QPS_PREFIX then
+        return true
+    end
+    local colon = string.find(key, ':', 1, true)
+    if not colon then
+        return false
+    end
+    local site_prefix = string.sub(key, 1, colon - 1)
+    return string.match(site_prefix, '^s%d+$') ~= nil
+        and string.sub(key, colon + 1, colon + QPS_PREFIX_LEN) == QPS_PREFIX
+end
+
+-- 旧版本把 QPS 桶写在 dict_req_count 中；升级后清理这些可能没有 TTL 的历史键，
+-- 不动当天流量/状态/攻击类型计数，也不需要重启或 flush 整个字典
+local function cleanup_legacy_qps_keys(premature)
+    if premature then
+        return
+    end
+
+    local dict = ngx.shared.dict_req_count
+    if not dict then
+        return
+    end
+
+    local keys, err = dict:get_keys(0)
+    if not keys then
+        ngx.log(ngx.ERR, "failed to list keys from dict_req_count: ", err)
+        return
+    end
+
+    local removed = 0
+    for i = 1, #keys do
+        local key = keys[i]
+        if is_legacy_qps_key(key) and dict:delete(key) then
+            removed = removed + 1
+        end
+    end
+
+    if removed > 0 then
+        ngx.log(ngx.WARN, "removed legacy qps keys from dict_req_count: ", removed)
+    end
+end
 
 -- 下次 03:30 的秒数，日志保留期清理放在低峰期执行
 local function seconds_until_retention()
@@ -120,8 +168,6 @@ local get_rules_timer_handler = function(premature)
 end
 
 if is_global_option_on("waf") then
-    local worker_id = ngx.worker.id()
-
     if is_system_option_on('rulesSort') then
         local delay = get_system_config('rulesSort').period
 
@@ -134,12 +180,18 @@ if is_global_option_on("waf") then
 
 end
 
+if worker_id == 0 then
+    utils.start_timer(2, cleanup_legacy_qps_keys)
+end
+
 -- 统计落库与全局 WAF 开关无关：关闭防护后请求仍要计入流量统计
-if is_system_option_on("mysql") and ngx.worker.id() == 0 then
+if is_system_option_on("mysql") and worker_id == 0 then
     utils.start_timer(0, sql.check_table)
     utils.start_timer_every(2, sql.write_sql_queue_to_mysql, constants.KEY_ATTACK_LOG)
     utils.start_timer_every(2, sql.write_sql_queue_to_mysql, constants.KEY_IP_BLOCK_LOG)
     utils.start_timer_every(2, sql.update_waf_status)
+    -- 小时流量快照每 5 秒写一次，后台小时曲线在共享字典异常时仍可从 MySQL 恢复
+    utils.start_timer_every(5, sql.update_traffic_hourly)
     -- 城市级统计改为 30 秒批量 upsert：减少连接往返和唯一索引写放大
     utils.start_timer_every(30, sql.update_traffic_stats)
 

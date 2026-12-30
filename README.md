@@ -67,9 +67,11 @@ lua_shared_dict dict_captcha_session 10m;
 lua_shared_dict dict_accesstoken 5m;
 lua_shared_dict dict_blackip 10m;
 lua_shared_dict dict_locks 100k;
+lua_shared_dict dict_admin_login 1m;
 lua_shared_dict dict_config 100k;
 lua_shared_dict dict_config_rules_hits 100k;
-lua_shared_dict dict_req_count 5m;
+lua_shared_dict dict_req_count 10m;
+lua_shared_dict dict_qps 2m;
 lua_shared_dict dict_req_count_citys 10m;
 lua_shared_dict dict_sql_queue 10m;
 

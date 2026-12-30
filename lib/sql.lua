@@ -16,7 +16,10 @@ local quote_sql_str = ngx.quote_sql_str
 local format = string.format
 local gsub = string.gsub
 local floor = math.floor
+local ceil = math.ceil
+local osdate = os.date
 local tonumber = tonumber
+local tostring = tostring
 local get_system_config = config.get_system_config
 
 local _M = {}
@@ -82,6 +85,41 @@ local WAF_STATUS_ROW_FORMAT = '(%u, %s, %u, %u, %u, %u, %u, %u, %u, %u, %u, %u, 
 
 -- request_date 是 DATE，直接用 CURDATE() 比较，可命中 idx_unique_waf_status_date_site
 local SQL_GET_TODAY_WAF_STATUS = [[SELECT * FROM waf_status WHERE request_date = CURDATE() AND site_id = @SITE_ID@ ORDER BY id DESC LIMIT 1;]]
+
+-- 当天小时流量快照：共享字典仅作实时累加，定时把绝对累计值持久化到 MySQL，
+-- 避免共享字典满/LRU 淘汰/重载导致后台小时曲线丢历史数据
+local SQL_CREATE_TABLE_TRAFFIC_STATS_HOURLY = [[
+    CREATE TABLE `traffic_stats_hourly` (
+        `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键id',
+        `request_date` DATE NOT NULL COMMENT '日期',
+        `request_hour` TINYINT UNSIGNED NOT NULL COMMENT '小时，0-23',
+        `site_id` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '站点id，0表示全部站点',
+        `server_name` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '站点主域名，冗余保存便于站点删除后识别',
+        `request_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '请求数',
+        `attack_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '攻击请求数',
+        `block_times` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '拦截数（不含人机验证挂起）',
+        `update_time` datetime NULL COMMENT '最后更新时间',
+        `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+        PRIMARY KEY (`id`),
+        UNIQUE KEY `idx_unique_traffic_stats_hourly` (`request_date`, `site_id`, `request_hour`)
+    ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4;
+]]
+
+local SQL_INSERT_TRAFFIC_STATS_HOURLY_HEAD = [[
+    INSERT INTO traffic_stats_hourly (request_date, request_hour, site_id, server_name, request_times, attack_times, block_times)
+    VALUES
+]]
+
+local SQL_INSERT_TRAFFIC_STATS_HOURLY_TAIL = [[
+    ON DUPLICATE KEY UPDATE server_name = VALUES(server_name),
+    request_times = GREATEST(request_times, VALUES(request_times)),
+    attack_times = GREATEST(attack_times, VALUES(attack_times)),
+    block_times = GREATEST(block_times, VALUES(block_times)),
+    update_time = NOW();
+]]
+
+-- request_date, request_hour, site_id, server_name, 请求数, 攻击数, 拦截数
+local TRAFFIC_HOURLY_ROW_FORMAT = '(%s, %u, %u, %s, %u, %u, %u)'
 
 local SQL_CREATE_TABLE_TRAFFIC_STATS = [[
     CREATE TABLE `traffic_stats` (
@@ -235,7 +273,7 @@ local SQL_GET_RANGE_WAF_STATUS = [[
       AND request_date <= CURDATE();
 ]]
 
--- 按天返回流量曲线；近7天/近30天使用，今天仍走共享字典的小时数据
+-- 按天返回流量曲线；近7天/近30天使用，今天走 MySQL 小时快照 + 共享字典合并
 local SQL_GET_RANGE_TRAFFIC_STATS = [[
     SELECT DATE_FORMAT(request_date, '%Y-%m-%d') AS label,
         SUM(request_times) AS request_times,
@@ -247,6 +285,19 @@ local SQL_GET_RANGE_TRAFFIC_STATS = [[
       AND request_date <= CURDATE()
     GROUP BY request_date
     ORDER BY request_date;
+]]
+
+-- 当天小时流量曲线持久化数据，Dashboard 会与共享字典当前值取较大值合并。
+-- 日期由 Nginx 本地时间绑定，与写入口径一致，不依赖 MySQL 服务器时区。
+local SQL_GET_TODAY_TRAFFIC_STATS_HOURLY = [[
+    SELECT DATE_FORMAT(request_date, '%Y-%m-%d') AS date_label,
+        request_hour,
+        request_times,
+        attack_times,
+        block_times
+    FROM traffic_stats_hourly
+    WHERE site_id = @SITE_ID@
+      AND request_date = @REQUEST_DATE@;
 ]]
 
 -- 站点排行（按站点主域名展示）：汇总 waf_status，site_id = 0 是全部站点汇总行不参与排行；
@@ -496,6 +547,9 @@ function _M.check_table(premature)
             -- 存量库补列，可重复执行；列存在时跳过
             {name = 'captcha_fail_times', sql = 'ALTER TABLE waf_status ADD COLUMN captcha_fail_times INT UNSIGNED NOT NULL DEFAULT 0 COMMENT \'人机验证失败次数\' AFTER captcha_pass_times'},
         }},
+        {name = 'traffic_stats_hourly', sql = SQL_CREATE_TABLE_TRAFFIC_STATS_HOURLY, indexes = {
+            {name = 'idx_unique_traffic_stats_hourly', sql = 'ALTER TABLE traffic_stats_hourly ADD UNIQUE INDEX idx_unique_traffic_stats_hourly (request_date, site_id, request_hour)'},
+        }},
         {name = 'traffic_stats', sql = SQL_CREATE_TABLE_TRAFFIC_STATS, indexes = {
             {name = 'idx_unique_traffic_stats_request_date', sql = 'ALTER TABLE traffic_stats ADD UNIQUE INDEX idx_unique_traffic_stats_request_date (ip_country_code, ip_province_en, ip_city_en, request_date)'},
             {name = 'idx_traffic_stats_request_date', sql = 'ALTER TABLE traffic_stats ADD INDEX idx_traffic_stats_request_date (request_date, ip_country_code)'},
@@ -713,14 +767,16 @@ end
 
 local function exec_stats_batch(head, tail, rows, count, table_name)
     if count == 0 then
-        return
+        return true
     end
 
     local sql = head .. concat(rows, ',', 1, count) .. tail
     local res, err = mysql.query(sql)
     if not res then
         ngx.log(ngx.ERR, 'failed to update ', table_name, ': ', err)
+        return false
     end
+    return true
 end
 
 function _M.update_traffic_stats()
@@ -986,7 +1042,133 @@ function _M.update_waf_status()
     end
 
     local sql = SQL_INSERT_WAF_STATUS_HEAD .. concat(rows, ',', 1, count) .. SQL_INSERT_WAF_STATUS_TAIL
-    mysql.query(sql)
+    local res, err = mysql.query(sql)
+    if not res then
+        ngx.log(ngx.ERR, 'failed to update waf_status: ', err)
+    end
+end
+
+-- 记录每个（日期、小时、站点）上次成功写入 MySQL 的累计值，仅写变化行
+local hourly_last_saved = {}
+-- 小时键跨零点保留的 TTL 窗口内继续补写前一天数据；窗口结束后键已过期
+local HOUR_STATS_YESTERDAY_SCAN_HOURS = ceil(constants.HOUR_STATS_TTL_GRACE / 3600)
+
+local function build_hourly_sites()
+    local site_names = get_site_name_map()
+    local sites = { { id = 0, prefix = '', server_name = '' } }
+    for _, site in ipairs(config.get_sites()) do
+        sites[#sites + 1] = {
+            id = site.id,
+            prefix = 's' .. tostring(site.id) .. ':',
+            server_name = site_names[site.id] or '',
+        }
+    end
+    return sites
+end
+
+-- 将共享字典中的当天/前一天小时累计值快照到 MySQL。
+-- 使用绝对累计值 + GREATEST 幂等更新，重复执行不会重复累加；前一天数据在小时键 TTL 宽限窗口内补写。
+function _M.update_traffic_hourly()
+    local dict = ngx.shared.dict_req_count
+    if not dict then
+        return
+    end
+
+    local now = ngx.time()
+    local today = osdate('%Y-%m-%d', now)
+    local yesterday = osdate('%Y-%m-%d', now - 86400)
+    local current_hour = tonumber(osdate('%H', now)) or 23
+
+    -- 只保留今天/昨天的缓存，避免长运行 worker 内存随日期增长
+    hourly_last_saved = {
+        [today] = hourly_last_saved[today] or {},
+        [yesterday] = hourly_last_saved[yesterday] or {},
+    }
+
+    local sites = build_hourly_sites()
+    local days = {
+        { date = today, max_hour = current_hour },
+    }
+    -- 零点后仍在小时键 TTL 宽限窗口内时，补写前一天最后几个小时的数据
+    if current_hour < HOUR_STATS_YESTERDAY_SCAN_HOURS then
+        days[#days + 1] = { date = yesterday, max_hour = 23 }
+    end
+
+    local batch = {}
+    local batch_count = 0
+
+    local function flush_batch()
+        if batch_count == 0 then
+            return true
+        end
+
+        local rows = newtab(batch_count, 0)
+        for i = 1, batch_count do
+            rows[i] = batch[i].row
+        end
+
+        local ok = exec_stats_batch(SQL_INSERT_TRAFFIC_STATS_HOURLY_HEAD,
+            SQL_INSERT_TRAFFIC_STATS_HOURLY_TAIL, rows, batch_count, 'traffic_stats_hourly')
+        if not ok then
+            return false
+        end
+
+        for i = 1, batch_count do
+            local item = batch[i]
+            item.cache[item.cache_key] = { item.request, item.attack, item.blocked }
+        end
+
+        batch = {}
+        batch_count = 0
+        return true
+    end
+
+    local function append_row(date, hour, site, request, attack, blocked)
+        local cache = hourly_last_saved[date]
+        local cache_key = tostring(hour) .. '|' .. tostring(site.id)
+        local last = cache[cache_key]
+        if last and last[1] == request and last[2] == attack and last[3] == blocked then
+            return true
+        end
+
+        batch_count = batch_count + 1
+        batch[batch_count] = {
+            row = format(TRAFFIC_HOURLY_ROW_FORMAT,
+                quote_sql_str(date), hour, site.id, quote_sql_str(site.server_name),
+                request, attack, blocked),
+            cache = cache,
+            cache_key = cache_key,
+            request = request,
+            attack = attack,
+            blocked = blocked,
+        }
+
+        if batch_count >= TRAFFIC_STATS_BATCH_SIZE then
+            return flush_batch()
+        end
+        return true
+    end
+
+    for _, day in ipairs(days) do
+        local date = day.date
+        for hour = 0, day.max_hour do
+            local hour_key = format('%s %02d', date, hour)
+            for _, site in ipairs(sites) do
+                local prefix = site.prefix
+                local request = tonumber(dict:get(prefix .. hour_key))
+                local attack = tonumber(dict:get(prefix .. constants.KEY_ATTACK_PREFIX .. hour_key))
+                local blocked = tonumber(dict:get(prefix .. constants.KEY_BLOCKED_PREFIX .. hour_key))
+
+                if request or attack or blocked then
+                    if not append_row(date, hour, site, request or 0, attack or 0, blocked or 0) then
+                        return
+                    end
+                end
+            end
+        end
+    end
+
+    flush_batch()
 end
 
 -- site_id 是 INT UNSIGNED：过滤 nan/inf/负数/超上限，避免拼出 site_id = inf 这类非法 SQL
@@ -1027,6 +1209,12 @@ local function bind_days(sql, days)
     return (gsub(sql, '@DAYS@', tostring(d)))
 end
 
+local function bind_request_date(sql, date)
+    return (gsub(sql, '@REQUEST_DATE@', function()
+        return quote_sql_str(date or ngx.today())
+    end))
+end
+
 local function build_attack_log_site_filter(site_id)
     local id = normalize_site_id(site_id)
     if id == 0 then
@@ -1056,6 +1244,11 @@ end
 
 function _M.get_range_traffic_stats(site_id, days)
     return mysql.query(bind_site_id(bind_days(SQL_GET_RANGE_TRAFFIC_STATS, days), site_id))
+end
+
+function _M.get_today_traffic_stats_hourly(site_id)
+    local query = bind_request_date(SQL_GET_TODAY_TRAFFIC_STATS_HOURLY)
+    return mysql.query(bind_site_id(query, site_id))
 end
 
 function _M.get_range_world_traffic_stats(site_id, days)

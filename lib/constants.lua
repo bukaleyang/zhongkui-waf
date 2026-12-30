@@ -26,6 +26,8 @@ _M.QPS_SUFFIX_BLOCK = 'block'
 -- 实时 QPS 桶宽（秒）与页面展示桶数（12 桶 = 1 分钟），采集端与查询端共用
 _M.QPS_BUCKET_SECONDS = 5
 _M.QPS_BUCKETS = 12
+-- 小时流量统计键跨零点多保留 1 小时，供 SQL 快照补写前一天数据
+_M.HOUR_STATS_TTL_GRACE = 3600
 _M.KEY_ATTACK_LOG = 'attack_log'
 _M.KEY_IP_BLOCK_LOG = 'ip_block_log'
 _M.KEY_BLACKIP_PREFIX = 'black_ip:'

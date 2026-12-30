@@ -31,19 +31,54 @@ local function date_offset(days)
     return os.date('%Y-%m-%d', ngx.time() - days * DAY_SECONDS)
 end
 
-local function getRequestTraffic(site_prefix)
+local function max_value(mem_value, db_value)
+    local a = tonumber(mem_value) or 0
+    local b = tonumber(db_value) or 0
+    return a > b and a or b
+end
+
+-- 读取当天小时快照；查询失败时返回 nil，由调用方回退到共享字典实时值
+local function load_today_hourly_rows(site_id)
+    local res, err = sql.get_today_traffic_stats_hourly(site_id)
+    if not res then
+        ngx.log(ngx.ERR, 'failed to get today hourly traffic stats: ', err)
+        return nil
+    end
+
+    local rows = {}
+    for _, row in ipairs(res) do
+        local date_label = tostring(row.date_label)
+        local hour = tonumber(row.request_hour) or 0
+        rows[date_label .. ' ' .. string.format('%02d', hour)] = row
+    end
+    return rows
+end
+
+local function getRequestTraffic(ctx)
     local hours = time.get_hours()
     local current_hour = time.get_date_hour()
     local dict = ngx.shared.dict_req_count
+    local site_prefix = ctx.site_prefix
+
+    -- MySQL 可用时读取当天小时快照，和共享字典实时累计值取较大值：
+    -- 共享字典被淘汰/重载后历史小时仍可从 MySQL 恢复，当前小时又能保持实时
+    local db_rows
+    if ctx.mysql_on then
+        db_rows = load_today_hourly_rows(ctx.site_id)
+    end
+
     local dataStr = '[["hour", "traffic","attack_traffic","blocked_traffic"],'
     for _, hour in ipairs(hours) do
         -- 只返回到当前小时
         if hour > current_hour then
             break
         end
-        local count = dict:get(site_prefix .. hour) or 0
-        local attack_count = dict:get(site_prefix .. constants.KEY_ATTACK_PREFIX .. hour) or 0
-        local blocked_count = dict:get(site_prefix .. constants.KEY_BLOCKED_PREFIX .. hour) or 0
+        local row = db_rows and db_rows[hour]
+        local count = max_value(dict:get(site_prefix .. hour), row and row.request_times)
+        local attack_count = max_value(dict:get(site_prefix .. constants.KEY_ATTACK_PREFIX .. hour),
+            row and row.attack_times)
+        local blocked_count = max_value(dict:get(site_prefix .. constants.KEY_BLOCKED_PREFIX .. hour),
+            row and row.block_times)
         dataStr = concat({ dataStr, '["', hour, '", ', count, ',', attack_count, ',', blocked_count, '],' })
     end
 
@@ -263,9 +298,9 @@ end
 
 -- 实时 QPS：只读共享字典的 5 秒桶，取最近 12 个完整桶，不查 MySQL
 local function get_realtime_qps(site_id)
-    local dict = ngx.shared.dict_req_count
+    local dict = ngx.shared.dict_qps or ngx.shared.dict_req_count
     if not dict then
-        ngx.log(ngx.ERR, 'missing shared dict dict_req_count')
+        ngx.log(ngx.ERR, 'missing shared dict dict_qps and dict_req_count')
         return nil, '实时 QPS 查询失败'
     end
 
@@ -372,7 +407,7 @@ end
 local function buildChartsData(ctx)
     local trafficDataStr, attackTypeDataStr
     if ctx.range == 'today' then
-        trafficDataStr = getRequestTraffic(ctx.site_prefix)
+        trafficDataStr = getRequestTraffic(ctx)
         attackTypeDataStr = getAttackTypeTraffic(ctx.site_prefix)
     else
         local err

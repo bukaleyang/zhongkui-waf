@@ -243,8 +243,18 @@ end
 local function get_ttl()
     local ttl = ngx.ctx.ttl
     if not ttl then
-        ttl = time.calculate_seconds_to_next_midnight()
-        ngx.ctx.ttl = ttl or 60
+        ttl = time.calculate_seconds_to_next_midnight() or 60
+        ngx.ctx.ttl = ttl
+    end
+
+    return ttl
+end
+
+local function get_hour_ttl()
+    local ttl = ngx.ctx.hour_ttl
+    if not ttl then
+        ttl = get_ttl() + constants.HOUR_STATS_TTL_GRACE
+        ngx.ctx.hour_ttl = ttl
     end
 
     return ttl
@@ -264,7 +274,9 @@ local QPS_KEY_TTL = constants.QPS_BUCKETS * QPS_BUCKET_SECONDS + 30
 
 local function incr_qps(bucket, suffix)
     local key = constants.KEY_QPS_PREFIX .. bucket .. ':' .. suffix
-    incr_count(ngx.shared.dict_req_count, key, QPS_KEY_TTL)
+    -- QPS 桶使用独立字典，避免高频短期键与当天小时/状态统计互相挤占
+    local dict = ngx.shared.dict_qps or ngx.shared.dict_req_count
+    incr_count(dict, key, QPS_KEY_TTL)
 end
 
 local function count_waf_status()
@@ -372,7 +384,7 @@ end
 local function count_request_traffic()
     local hour = time.get_date_hour()
     local dict = ngx.shared.dict_req_count
-    incr_count(dict, hour, get_ttl)
+    incr_count(dict, hour, get_hour_ttl)
 end
 
 --[[
@@ -386,7 +398,7 @@ local function count_attack_request_traffic()
 
     if attack_type ~= 'WHITEIP' then
         local hour = time.get_date_hour()
-        incr_count(dict, constants.KEY_ATTACK_PREFIX .. hour, get_ttl)
+        incr_count(dict, constants.KEY_ATTACK_PREFIX .. hour, get_hour_ttl)
     end
 
     local today = ngx.today() .. '_'
@@ -394,12 +406,12 @@ local function count_attack_request_traffic()
     incr_count(dict, constants.KEY_ATTACK_TYPE_PREFIX .. today .. attack_type, get_ttl)
 end
 
--- 按小时统计当天拦截请求流量，存入缓存，key格式：block_2023-05-05 09
+-- 按小时统计当天拦截请求流量，存入缓存，key格式：blocked_2023-05-05 09
 local function count_block_request_traffic()
     local dict = ngx.shared.dict_req_count
 
     local hour = time.get_date_hour()
-    incr_count(dict, constants.KEY_BLOCKED_PREFIX .. hour, get_ttl)
+    incr_count(dict, constants.KEY_BLOCKED_PREFIX .. hour, get_hour_ttl)
 end
 
 count_request_traffic()
