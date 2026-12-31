@@ -1,48 +1,61 @@
 {
-    "attackLog": {
-        "state": "off",
-        "logPath": "/usr/local/openresty/nginx/logs/hack/",
-        "jsonFormat": "off",
-        "retentionDays": 180
-    },
-    "logLimit": {
-        "maxRequestBodyLen": 262144,
-        "maxResponseBodyLen": 524288,
-        "maxHeaderLen": 16384
-    },
-    "geoip": {
-        "file": "/usr/local/share/GeoIP/GeoLite2-City.mmdb",
-        "language": "zh-CN"
-    },
-    "html": "",
-    "secret": "2215D605B798A5CCEB6D5C900EE3585B",
-    "mysql": {
-        "state": "off",
-        "host": "127.0.0.1",
-        "port": "3306",
-        "user": "",
-        "password": "",
-        "database": "zhongkui_waf",
-        "poolSize": "10",
-        "timeout": 5000
-    },
-    "redis": {
-        "state": "off",
-        "host": "127.0.0.1",
-        "password": "",
-        "timeouts": "1000,1000,1000",
-        "poolSize": 10,
-        "ssl": "off",
-        "port": 6379
-    },
     "rulesSort": {
         "state": "off",
         "period": 10
+    },
+    "secret": "2215D605B798A5CCEB6D5C900EE3585B",
+    "html": "",
+    "geoip": {
+        "provider": "ip2region",
+        "language": "zh-CN",
+        "file": "",
+        "ip2region": {
+            "file": "",
+            "v6File": "",
+            "search": "vector"
+        },
+        "maxmind": {
+            "file": ""
+        },
+        "autoUpdate": {
+            "state": "on",
+            "intervalDays": 7
+        }
+    },
+    "logLimit": {
+        "maxResponseBodyLen": 524288,
+        "maxHeaderLen": 16384,
+        "maxRequestBodyLen": 262144
     },
     "realIp": {
         "mode": "remote_addr",
         "trustedProxies": {},
         "header": "X-Forwarded-For"
+    },
+    "mysql": {
+        "state": "off",
+        "host": "127.0.0.1",
+        "user": "",
+        "password": "",
+        "poolSize": "10",
+        "database": "zhongkui_waf",
+        "timeout": 30000,
+        "port": "3306"
+    },
+    "attackLog": {
+        "state": "off",
+        "retentionDays": 180,
+        "jsonFormat": "off",
+        "logPath": "\/usr\/local\/openresty\/nginx\/logs\/hack\/"
+    },
+    "redis": {
+        "state": "off",
+        "host": "127.0.0.1",
+        "timeouts": "1000,1000,1000",
+        "password": "",
+        "ssl": "off",
+        "port": 6379,
+        "poolSize": 10
     },
     "threatIntel": {
         "state": "on",

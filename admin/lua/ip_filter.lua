@@ -9,8 +9,9 @@ local stringutf8 = require "stringutf8"
 local ip_utils = require "ip_utils"
 local request = require "lib.request"
 local sql = require "sql"
-local lfs = require "lfs"
 local site_settings = require "lib.site_settings"
+local geoip = require "geoip"
+local geoip_status = require "lib.geoip.status"
 
 local tonumber = tonumber
 local type = type
@@ -141,25 +142,19 @@ local function append_scopes(site_id, meta, response)
     response.inherited = inherited
 end
 
+-- 与后台 GeoIP 管理页共用同一套库文件状态口径（文件存在性、xdb 文件头、mmdb 标记）
 local function get_geoip_db_status()
-    local status = { configured = '', exists = false }
-    local system_geoip = config.get_system_config("geoip")
-    local file_path = type(system_geoip) == 'table' and system_geoip.file or nil
-    if type(file_path) ~= 'string' or file_path == '' then
-        return status
-    end
-
-    status.configured = file_path
-    local ok, attr = pcall(lfs.attributes, file_path)
-    if ok and type(attr) == 'table' and attr.mode == 'file' then
-        status.exists = true
-        local mtime = tonumber(attr.modification)
-        if mtime then
-            status.mtime = mtime
-            status.mtime_text = os.date('%Y-%m-%d', mtime)
-        end
-    end
-    return status
+    local cfg = geoip.resolve_config()
+    local path = cfg.provider == 'ip2region' and cfg.ip2region_file or cfg.maxmind_file
+    local file_status = geoip_status.file_status(path)
+    return {
+        configured = path,
+        provider = cfg.provider,
+        exists = file_status.exists,
+        mtime = file_status.mtime,
+        mtime_text = file_status.mtime_text,
+        error = file_status.error,
+    }
 end
 
 -- 生成名单预览：忽略空行与注释，取第一条有效IP

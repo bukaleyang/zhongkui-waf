@@ -1575,12 +1575,19 @@
 						$dbBanner.hide();
 					} else {
 						var configured = trimStr(state.geoipDb.configured);
-						if (state.geoipDb.exists) {
+						if (state.geoipDb.exists && !state.geoipDb.error) {
 							$dbChip.attr('class', 'geo-db-chip ok')
 								.text('GeoIP 库正常')
 								.attr('title', configured + (state.geoipDb.mtime_text ? ' · 更新于 ' + state.geoipDb.mtime_text : ''))
 								.show();
 							$dbBanner.hide();
+						} else if (state.geoipDb.exists) {
+							$dbChip.attr('class', 'geo-db-chip warn')
+								.text('GeoIP 库异常')
+								.attr('title', state.geoipDb.error)
+								.show();
+							$('#geo-db-banner-text').text('GeoIP 数据库校验失败（' + configured + '）：' + state.geoipDb.error);
+							$dbBanner.show();
 						} else {
 							$dbChip.attr('class', 'geo-db-chip warn')
 								.text(configured ? 'GeoIP 库文件缺失' : 'GeoIP 库未配置')

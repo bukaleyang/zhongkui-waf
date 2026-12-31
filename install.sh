@@ -154,7 +154,7 @@ echo -e "\033[34m[openresty安装成功]\033[0m"
 
 
 cd /usr/local/src
-if [ ! -x "zhongkui-waf-master.zip" ]; then
+if [ ! -f "zhongkui-waf-master.zip" ]; then
     wget -O /usr/local/src/zhongkui-waf-master.zip https://github.com/bukaleyang/zhongkui-waf/archive/refs/heads/master.zip --no-check-certificate
 fi
 unzip zhongkui-waf-master.zip
@@ -179,6 +179,14 @@ if [ "$ZHONGKUI_PATH" != "/usr/local/openresty/zhongkui-waf" ]; then
     echo -e "\033[34m[已将配置中的默认安装路径替换为 $ZHONGKUI_PATH]\033[0m"
     echo -e "\033[33m[提示] 若 nginx.conf 里 include 了 /usr/local/openresty/zhongkui-waf 下的配置，请一并改成 $ZHONGKUI_PATH\033[0m"
 fi
+
+# =================ip2region lua_c 扩展编译安装=================
+if [ -f "$ZHONGKUI_PATH/scripts/build-ip2region-luac.sh" ]; then
+    OPENRESTY_PATH="$OPENRESTY_PATH" bash "$ZHONGKUI_PATH/scripts/build-ip2region-luac.sh" || {
+        echo -e "\033[33m[ip2region] lua_c 扩展编译失败，请检查 gcc/网络 后手工执行 scripts/build-ip2region-luac.sh\033[0m"
+    }
+fi
+# =================ip2region lua_c 扩展编译安装end=================
 
 # CA 信任库：系统 CA 优先，缺失时回退随包 ca-bundle.pem
 mkdir -p "$ZHONGKUI_PATH/conf/certs"
@@ -280,7 +288,7 @@ echo -e "\033[34m[lego v${LEGO_VERSION}安装并校验成功]\033[0m"
 
 
 cd /usr/local/src
-if [ ! -x "libmaxminddb-1.14.1.tar.gz" ]; then
+if [ ! -f "libmaxminddb-1.14.1.tar.gz" ]; then
     wget https://github.com/maxmind/libmaxminddb/releases/download/1.14.1/libmaxminddb-1.14.1.tar.gz
 fi
 tar -zxf libmaxminddb-1.14.1.tar.gz
@@ -293,7 +301,7 @@ echo -e "\033[34m[libmaxminddb安装成功]\033[0m"
 
 
 cd /usr/local/src
-if [ ! -x "libinjection-master.zip" ]; then
+if [ ! -f "libinjection-master.zip" ]; then
     wget -O /usr/local/src/libinjection-master.zip https://github.com/client9/libinjection/archive/refs/heads/master.zip
 fi
 unzip libinjection-master.zip
@@ -304,7 +312,7 @@ echo -e "\033[34m[libinjection安装成功]\033[0m"
 
 
 cd /usr/local/src
-if [ ! -x "luafilesystem-master.zip" ]; then
+if [ ! -f "luafilesystem-master.zip" ]; then
     wget -O /usr/local/src/luafilesystem-master.zip https://github.com/lunarmodules/luafilesystem/archive/refs/heads/master.zip
 fi
 unzip luafilesystem-master.zip
@@ -316,7 +324,7 @@ echo -e "\033[34m[luafilesystem安装成功]\033[0m"
 
 # =================maxminddb数据库文件自动更新start=================
 cd /usr/local/src
-if [ ! -x "geoipupdate_6.0.0_linux_386.tar.gz" ]; then
+if [ ! -f "geoipupdate_6.0.0_linux_386.tar.gz" ]; then
     wget https://github.com/maxmind/geoipupdate/releases/download/v6.0.0/geoipupdate_6.0.0_linux_386.tar.gz
 fi
 tar -zxf geoipupdate_6.0.0_linux_386.tar.gz
@@ -338,7 +346,42 @@ DatabaseDirectory $GEOIP_DATABASE_PATH
     echo "32 8 * * 1,3 /usr/local/bin/geoipupdate" | crontab -
     echo -e "\033[34m[geoipupdate安装成功]\033[0m"
 
-    mkdir -p $GEOIP_DATABASE_PATH
+    mkdir -p "$GEOIP_DATABASE_PATH"
     /usr/local/bin/geoipupdate
+    # 允许 worker 用户写入库目录，保证页面下载/上传与脚本权限一致
+    if [ "$(id -u)" -eq 0 ]; then
+        for _u in nginx www-data www nobody; do
+            if id "$_u" >/dev/null 2>&1; then
+                chown -R "$_u" "$GEOIP_DATABASE_PATH" 2>/dev/null || true
+                break
+            fi
+        done
+    fi
 fi
 # =================maxminddb数据库文件自动更新end=================
+
+
+# =================ip2region 数据库下载（失败不中断安装）=================
+# 库文件不随代码包分发，脚本跟踪 master 分支 data 目录并校验 xdb 文件头；
+# 下载源只用 GitHub / Gitee 仓库；失败时可在管理面板「系统设置」下载或上传离线包。
+GEOIP_STATE_DIR="$ZHONGKUI_PATH/conf/geoip"
+mkdir -p "$GEOIP_STATE_DIR" "$GEOIP_DATABASE_PATH"
+if [ "$(id -u)" -eq 0 ]; then
+    for _u in nginx www-data www nobody; do
+        if id "$_u" >/dev/null 2>&1; then
+            # 状态目录与库目录需属 worker 用户，页面下载/上传才能写入临时文件并替换库文件
+            chown -R "$_u" "$GEOIP_STATE_DIR" 2>/dev/null || true
+            chown "$_u" "$GEOIP_DATABASE_PATH" 2>/dev/null || true
+            break
+        fi
+    done
+fi
+if [ -f "$ZHONGKUI_PATH/scripts/geoip-ip2region.sh" ]; then
+    bash "$ZHONGKUI_PATH/scripts/geoip-ip2region.sh" --dir "$GEOIP_DATABASE_PATH" || {
+        echo -e "\033[33m[ip2region] IPv4 库下载失败，可稍后在管理面板「系统设置」下载或上传离线包\033[0m"
+    }
+    IP2REGION_FILE=ip2region_v6.xdb bash "$ZHONGKUI_PATH/scripts/geoip-ip2region.sh" --dir "$GEOIP_DATABASE_PATH" || {
+        echo -e "\033[33m[ip2region] IPv6 库下载失败，可稍后在管理面板「系统设置」下载或上传离线包\033[0m"
+    }
+fi
+# =================ip2region 数据库下载end=================

@@ -33,7 +33,8 @@ local get_system_config = config.get_system_config
 local write_sql_to_queue = sql.write_sql_to_queue
 
 local LOG_PATH = config.LOG_PATH
-local language = get_system_config('geoip').language ~= '' and get_system_config('geoip').language or 'en'
+local geoip_cfg = get_system_config('geoip') or {}
+local language = geoip_cfg.language ~= '' and geoip_cfg.language or 'en'
 
 -- 站点维度前缀，形如 s2:；未匹配到站点配置的请求为 0，只记全局
 local site_id = config.get_site_id()

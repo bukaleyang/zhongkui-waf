@@ -10,7 +10,8 @@
 # 可用环境变量覆盖：OR_VERSION / SSL_VERSION / PREFIX / SRC_DIR / SSL_PREFIX / BACKUP_DIR /
 #                   DRAIN_TIMEOUT / SMOKE_URL / KEEP_OLD
 #
-# 只替换 OpenResty 本体（nginx/lualib/luajit/bin），不重装 zhongkui-waf，不改 nginx.conf、不动 logs。
+# 只替换 OpenResty 本体（nginx/lualib/luajit/bin），不重装 zhongkui-waf，不改 nginx.conf、不动 logs；
+# 同时按新版本脚本补齐 ip2region lua_c 扩展与 GeoIP 库文件。
 # 静态：OpenSSL 3.5.10 编入 nginx，无需运行时库；动态：装到 $SSL_PREFIX，nginx 用 rpath 依赖它。
 # 不要用 install.sh 升级：它会把 zhongkui-waf-master 目录 mv 到已有目录里。
 
@@ -64,7 +65,8 @@ usage() {
 
 说明:
   只替换 OpenResty 本体（nginx/lualib/luajit/bin），不重装 zhongkui-waf，
-  不改 nginx.conf、不动 logs。升级前会先备份整个 $PREFIX 到
+  不改 nginx.conf、不动 logs；同时检查 ip2region lua_c 扩展与 GeoIP 库文件。
+  升级前会先备份整个 $PREFIX 到
   \$BACKUP_DIR/openresty-backup-<时间>.tgz（排除 logs）。
 EOF
 }
@@ -444,6 +446,38 @@ do_upgrade() {
         warn "新二进制配置校验失败，自动还原"
         restore_backup "$backup_file"
         die "已还原，线上旧 master 未受影响"
+    fi
+
+    # ip2region lua_c 扩展须在新 master 启动前就位，否则 worker 会缓存“扩展不可用”状态
+    # OpenResty make install 不会删除 lualib 下的第三方 .so；由构建脚本按版本标记判断是否重建
+    # （版本/LuaJIT 头文件变化或 .so 缺失时自动重编，未变化则直接跳过）
+    if [ -f "$PREFIX/zhongkui-waf/scripts/build-ip2region-luac.sh" ]; then
+        info "检查 ip2region lua_c 扩展（缺失或版本不一致时自动编译）"
+        OPENRESTY_PATH="$PREFIX" bash "$PREFIX/zhongkui-waf/scripts/build-ip2region-luac.sh" || \
+            warn "ip2region lua_c 扩展编译失败，请检查 gcc/网络"
+    fi
+
+    # 库文件缺失或校验失败时脚本才下载（已有效的文件直接跳过，不覆盖用户更新过的版本）
+    local geoip_dir="${GEOIP_DIR:-/usr/local/share/GeoIP}"
+    local geoip_state_dir="$PREFIX/zhongkui-waf/conf/geoip"
+    mkdir -p "$geoip_dir" "$geoip_state_dir" 2>/dev/null || true
+    if [ -f "$PREFIX/zhongkui-waf/scripts/geoip-ip2region.sh" ]; then
+        info "检查 ip2region IPv4 库文件（缺失或损坏时下载到 $geoip_dir）"
+        bash "$PREFIX/zhongkui-waf/scripts/geoip-ip2region.sh" --dir "$geoip_dir" || \
+            warn "ip2region IPv4 下载失败，可在管理面板下载或上传离线包"
+        info "检查 ip2region IPv6 库文件（缺失或损坏时下载到 $geoip_dir）"
+        IP2REGION_FILE=ip2region_v6.xdb bash "$PREFIX/zhongkui-waf/scripts/geoip-ip2region.sh" --dir "$geoip_dir" || \
+            warn "ip2region IPv6 下载失败，可在管理面板下载或上传离线包"
+    fi
+    if [ "$(id -u)" -eq 0 ]; then
+        local _u
+        for _u in nginx www-data www nobody; do
+            if id "$_u" >/dev/null 2>&1; then
+                chown -R "$_u" "$geoip_state_dir" 2>/dev/null || true
+                chown "$_u" "$geoip_dir" 2>/dev/null || true
+                break
+            fi
+        done
     fi
 
     # ---------- 5. USR2 起新 master ----------

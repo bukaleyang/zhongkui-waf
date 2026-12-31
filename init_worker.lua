@@ -211,3 +211,9 @@ acme.start_auto_renew()
 
 -- 威胁情报 IP 组每天自动更新一次
 threat_intel.start_auto_refresh()
+
+-- 启动时只检测当前 GeoIP 库是否可用，缺失时告警并等待页面/脚本下载
+require("geoip").startup_check()
+
+-- ip2region 库按 geoip.autoUpdate 间隔（默认 7 天）定时检查并更新
+require("geoip.ip2region.update.auto_update").start()

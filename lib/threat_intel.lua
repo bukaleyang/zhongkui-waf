@@ -8,10 +8,9 @@ local config = require "config"
 local file = require "file_utils"
 local http = require "resty.http"
 local dns = require "resty.dns.resolver"
+local ip_utils = require "ip_utils"
 local parser = require "lib.threat_intel_parser"
-local ffi = require "ffi"
-
-local IS_WINDOWS = ffi.os == "Windows"
+local dns_utils = require "lib.dns_utils"
 
 local pairs = pairs
 local ipairs = ipairs
@@ -169,44 +168,14 @@ local function ensure_data_dir()
     return true
 end
 
--- 只读 /etc/resolv.conf，避免为了解析域名去改用户 nginx 的 resolver 指令。
-local function system_nameservers()
-    local servers = {}
-    local f = io.open("/etc/resolv.conf", "r")
-    if not f then
-        return servers
-    end
-
-    for line in f:lines() do
-        local ns = line:match("^%s*nameserver%s+([^%s#]+)")
-        if ns and ns ~= "" then
-            servers[#servers + 1] = ns
-        end
-    end
-
-    f:close()
-    return servers
-end
-
+-- 配置了 threatIntel.nameservers 时优先，否则用系统 DNS，Windows/系统 DNS 缺失时退回内置公共 DNS
 local function resolve(host, settings)
-    local literal = parser.parse_ipv4(host)
+    local literal = ip_utils.parse_ipv4(host)
     if literal then
         return host
     end
 
-    local nameservers = settings.nameservers
-    if type(nameservers) ~= "table" or #nameservers == 0 then
-        nameservers = system_nameservers()
-    end
-    if #nameservers == 0 then
-        if IS_WINDOWS then
-            return nil, '未找到可用的 DNS 服务器：Windows 无 /etc/resolv.conf，'
-                .. '请在 conf/system.json 的 threatIntel.nameservers 中配置，'
-                .. '如 ["223.5.5.5","119.29.29.29"]'
-        end
-        return nil, "未找到可用的 DNS 服务器：请检查 /etc/resolv.conf 的 nameserver，"
-            .. "或在 conf/system.json 的 threatIntel.nameservers 中配置"
-    end
+    local nameservers = dns_utils.get_nameservers(settings.nameservers)
 
     local r, err = dns:new({
         nameservers = nameservers,
@@ -317,7 +286,7 @@ local function fetch_url(url, headers, settings, depth)
     if not ip then
         return nil, err
     end
-    if parser.is_reserved_ip(ip) then
+    if ip_utils.is_reserved_ip(ip) then
         return nil, "数据源解析到内网地址: " .. tostring(ip)
     end
 

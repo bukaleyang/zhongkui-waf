@@ -31,6 +31,594 @@
 			.layui-input-group:has(> .layui-form-switch) > .layui-input-suffix {
 				height: auto;
 			}
+
+			/* IP 地理位置识别设置 */
+			.geoip-card-header {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				flex-wrap: wrap;
+				gap: 8px 12px;
+				box-sizing: border-box;
+				height: auto;
+				min-height: 54px;
+				padding: 8px 15px;
+				line-height: 22px;
+			}
+
+			.geoip-save-wrap {
+				text-align: right;
+				white-space: nowrap;
+			}
+
+			.geoip-save-tip {
+				display: inline-block;
+				vertical-align: middle;
+				margin-right: 10px;
+				color: #e6a23c;
+				font-size: 12px;
+				line-height: 20px;
+			}
+
+			.geoip-save-wrap .pear-btn {
+				vertical-align: middle;
+			}
+
+			.geoip-card-body {
+				padding: 14px 15px 16px;
+			}
+
+			.geoip-section-head {
+				display: flex;
+				align-items: baseline;
+				justify-content: space-between;
+				flex-wrap: wrap;
+				gap: 4px 10px;
+				margin-bottom: 10px;
+			}
+
+			.geoip-section-title {
+				color: #333;
+				font-size: 14px;
+				font-weight: 600;
+				line-height: 20px;
+			}
+
+			.geoip-section-hint {
+				color: #999;
+				font-size: 12px;
+				line-height: 20px;
+			}
+
+			.geoip-provider-grid {
+				display: grid;
+				grid-template-columns: repeat(2, minmax(0, 1fr));
+				gap: 12px;
+				margin-bottom: 12px;
+			}
+
+			.geoip-provider-card {
+				display: flex;
+				flex-direction: column;
+				min-width: 0;
+				padding: 12px 14px;
+				border: 1px solid #e4e9f0;
+				border-radius: 4px;
+				background: #fff;
+				cursor: pointer;
+				transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+			}
+
+			.geoip-provider-card:hover {
+				border-color: #b9d3f5;
+			}
+
+			.geoip-provider-card.is-active {
+				border-color: #2D8CF0;
+				background: #fbfdff;
+				box-shadow: 0 0 0 2px rgba(45, 140, 240, 0.08);
+			}
+
+			.geoip-provider-head {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				flex-wrap: wrap;
+				gap: 6px 10px;
+				margin-bottom: 10px;
+			}
+
+			.geoip-provider-ident {
+				display: flex;
+				align-items: center;
+				flex-wrap: wrap;
+				gap: 6px;
+				min-width: 0;
+			}
+
+			.geoip-provider-ident .layui-form-radio {
+				margin: 0;
+				padding-right: 0;
+				line-height: 20px;
+			}
+
+			.geoip-provider-ident .layui-form-radio > div {
+				color: #333;
+				font-size: 14px;
+				font-weight: 600;
+			}
+
+			.geoip-provider-card.is-active .layui-form-radio > div {
+				color: #2D8CF0;
+			}
+
+			.geoip-provider-desc {
+				color: #8a929e;
+				font-size: 12px;
+				line-height: 20px;
+			}
+
+			.geoip-status {
+				display: inline-flex;
+				align-items: center;
+				gap: 5px;
+				height: 22px;
+				padding: 0 8px;
+				border-radius: 11px;
+				font-size: 12px;
+				font-weight: 500;
+				line-height: 22px;
+				white-space: nowrap;
+			}
+
+			.geoip-status::before {
+				content: "";
+				width: 6px;
+				height: 6px;
+				border-radius: 50%;
+				background: currentColor;
+			}
+
+			.geoip-status.is-ok {
+				color: #1f9d55;
+				background: #eaf8f0;
+			}
+
+			.geoip-status.is-warn {
+				color: #b7791f;
+				background: #fdf6e7;
+			}
+
+			.geoip-status.is-error {
+				color: #d93025;
+				background: #fdecea;
+			}
+
+			.geoip-status.is-pending {
+				color: #7a869a;
+				background: #f0f2f5;
+			}
+
+			.geoip-lib-meta {
+				color: #666;
+				font-size: 12px;
+				line-height: 18px;
+			}
+
+			.geoip-file-list {
+				display: flex;
+				flex-direction: column;
+				gap: 8px;
+			}
+
+			.geoip-file-item {
+				padding: 8px 10px;
+				border: 1px solid #eef1f5;
+				border-radius: 4px;
+				background: #fafbfc;
+			}
+
+			.geoip-file-item.is-missing {
+				background: #fafafa;
+			}
+
+			.geoip-file-head {
+				display: flex;
+				align-items: center;
+				flex-wrap: wrap;
+				gap: 6px;
+				margin-bottom: 4px;
+				line-height: 20px;
+			}
+
+			.geoip-file-tag {
+				display: inline-flex;
+				align-items: center;
+				height: 20px;
+				padding: 0 6px;
+				border-radius: 3px;
+				background: #eaf3fe;
+				color: #2D8CF0;
+				font-size: 12px;
+				font-weight: 600;
+				line-height: 20px;
+			}
+
+			.geoip-file-size {
+				color: #333;
+				font-size: 12px;
+			}
+
+			.geoip-file-time {
+				color: #8a929e;
+				font-size: 12px;
+			}
+
+			.geoip-file-state {
+				color: #d93025;
+				font-size: 12px;
+			}
+
+			.geoip-file-path {
+				color: #555;
+				font-family: Consolas, Monaco, "Courier New", monospace;
+				font-size: 12px;
+				line-height: 18px;
+				word-break: break-all;
+			}
+
+			.geoip-file-sub {
+				margin-top: 3px;
+				color: #8a929e;
+				font-size: 12px;
+				line-height: 18px;
+			}
+
+			.geoip-file-error {
+				margin-top: 4px;
+				color: #d93025;
+				font-size: 12px;
+				line-height: 18px;
+			}
+
+			.geoip-inline-error {
+				margin-top: 8px;
+				padding: 6px 8px;
+				border-radius: 3px;
+				background: #fdecea;
+				color: #d93025;
+				font-size: 12px;
+				line-height: 18px;
+			}
+
+			.geoip-inline-warn {
+				display: flex;
+				align-items: flex-start;
+				gap: 6px;
+				margin-bottom: 12px;
+				padding: 8px 10px;
+				border: 1px solid #f3d9a4;
+				border-radius: 4px;
+				background: #fff8e6;
+				color: #ad6800;
+				font-size: 12px;
+				line-height: 18px;
+			}
+
+			.geoip-inline-warn .layui-icon {
+				color: #d48806;
+				font-size: 13px;
+				line-height: 18px;
+			}
+
+			.geoip-lib-footer {
+				margin-top: auto;
+				padding-top: 10px;
+			}
+
+			.geoip-lib-tip {
+				margin-bottom: 10px;
+				color: #8a929e;
+				font-size: 12px;
+				line-height: 18px;
+			}
+
+			.geoip-lib-actions {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 8px;
+			}
+
+			.geoip-lib-actions .pear-btn[disabled],
+			.geoip-test-form .pear-btn[disabled] {
+				opacity: 0.6;
+				cursor: not-allowed;
+			}
+
+			.geoip-config-bar {
+				display: flex;
+				align-items: center;
+				flex-wrap: wrap;
+				gap: 10px 24px;
+				padding: 12px 14px;
+				border: 1px solid #edf1f7;
+				border-radius: 4px;
+				background: #f7f9fc;
+			}
+
+			.geoip-config-item {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				min-width: 0;
+			}
+
+			.geoip-config-label {
+				color: #555;
+				font-size: 13px;
+				line-height: 20px;
+				white-space: nowrap;
+			}
+
+			.geoip-config-inline {
+				color: #666;
+				font-size: 12px;
+				white-space: nowrap;
+			}
+
+			.geoip-config-item .layui-form-switch {
+				margin-top: 0;
+			}
+
+			.geoip-select {
+				flex: 0 0 auto;
+				width: 110px;
+			}
+
+			.geoip-select-wide {
+				width: 170px;
+			}
+
+			.geoip-select .layui-form-select {
+				width: 100%;
+			}
+
+			.geoip-days-input .layui-input {
+				width: 64px;
+				padding: 0 6px;
+				text-align: center;
+			}
+
+			.geoip-config-note {
+				display: flex;
+				align-items: center;
+				gap: 5px;
+				margin: 12px 0;
+				color: #8a929e;
+				font-size: 12px;
+				line-height: 18px;
+			}
+
+			.geoip-auto-update-status {
+				margin-top: 8px;
+				color: #8a929e;
+				font-size: 12px;
+				line-height: 18px;
+				word-break: break-word;
+			}
+
+			.geoip-auto-update-status:empty {
+				display: none;
+			}
+
+			.geoip-auto-update-status.is-warn {
+				color: #ad6800;
+			}
+
+			.geoip-config-note .layui-icon {
+				color: #a8b0bd;
+				font-size: 13px;
+			}
+
+			.geoip-test-panel {
+				padding: 12px 14px;
+				border: 1px solid #e8edf5;
+				border-radius: 4px;
+				background: #fafcff;
+			}
+
+			.geoip-test-head {
+				display: flex;
+				align-items: baseline;
+				flex-wrap: wrap;
+				gap: 4px 10px;
+				margin-bottom: 10px;
+			}
+
+			.geoip-test-title {
+				color: #333;
+				font-size: 14px;
+				font-weight: 600;
+				line-height: 20px;
+			}
+
+			.geoip-test-hint {
+				color: #8a929e;
+				font-size: 12px;
+				line-height: 20px;
+			}
+
+			.geoip-test-form {
+				display: flex;
+				align-items: center;
+				flex-wrap: wrap;
+				gap: 8px;
+			}
+
+			.geoip-test-form #geoip-test-ip {
+				flex: 1 1 280px;
+				max-width: 420px;
+			}
+
+			.geoip-test-form .pear-btn {
+				flex: 0 0 auto;
+			}
+
+			.geoip-test-result {
+				margin-top: 12px;
+				padding-top: 12px;
+				border-top: 1px dashed #dfe6ef;
+			}
+
+			.geoip-test-result:empty {
+				display: none;
+			}
+
+			.geoip-result-placeholder {
+				color: #8a929e;
+				font-size: 12px;
+				line-height: 20px;
+			}
+
+			.geoip-result-head {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				flex-wrap: wrap;
+				gap: 8px;
+				margin-bottom: 8px;
+			}
+
+			.geoip-result-target {
+				display: flex;
+				align-items: center;
+				flex-wrap: wrap;
+				gap: 6px;
+				min-width: 0;
+			}
+
+			.geoip-result-ip {
+				color: #333;
+				font-size: 14px;
+				font-weight: 600;
+				line-height: 22px;
+				word-break: break-all;
+			}
+
+			.geoip-result-provider {
+				display: inline-flex;
+				align-items: center;
+				height: 20px;
+				padding: 0 6px;
+				border-radius: 3px;
+				background: #eef4fd;
+				color: #2D8CF0;
+				font-size: 12px;
+				line-height: 20px;
+			}
+
+			.geoip-result-state {
+				display: inline-flex;
+				align-items: center;
+				height: 22px;
+				padding: 0 8px;
+				border-radius: 11px;
+				font-size: 12px;
+				font-weight: 500;
+				line-height: 22px;
+				white-space: nowrap;
+			}
+
+			.geoip-result-state.is-pass {
+				color: #1f9d55;
+				background: #eaf8f0;
+			}
+
+			.geoip-result-state.is-block {
+				color: #d93025;
+				background: #fdecea;
+			}
+
+			.geoip-result-grid {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+				gap: 8px;
+			}
+
+			.geoip-result-item {
+				min-width: 0;
+				padding: 8px 10px;
+				border: 1px solid #edf1f7;
+				border-radius: 3px;
+				background: #fff;
+			}
+
+			.geoip-result-item-label {
+				display: block;
+				margin-bottom: 2px;
+				color: #8a929e;
+				font-size: 12px;
+				line-height: 18px;
+			}
+
+			.geoip-result-item-value {
+				display: block;
+				color: #333;
+				font-size: 13px;
+				line-height: 20px;
+				word-break: break-all;
+			}
+
+			@media screen and (max-width: 992px) {
+				.pear-container .layui-row .layui-col-md4,
+				.pear-container .layui-row .layui-col-md6 {
+					float: none;
+					width: 100%;
+				}
+
+				.geoip-provider-grid {
+					grid-template-columns: 1fr;
+				}
+			}
+
+			@media screen and (max-width: 768px) {
+				.geoip-card-header {
+					align-items: flex-start;
+				}
+
+				.geoip-save-wrap {
+					text-align: left;
+				}
+
+				.geoip-config-bar {
+					align-items: stretch;
+					gap: 10px 16px;
+				}
+
+				.geoip-config-item {
+					flex: 1 1 100%;
+				}
+
+				.geoip-select,
+				.geoip-select-wide {
+					flex: 1 1 auto;
+					width: auto;
+					min-width: 120px;
+				}
+
+				.geoip-test-form {
+					align-items: stretch;
+				}
+
+				.geoip-test-form #geoip-test-ip {
+					flex-basis: 100%;
+					max-width: none;
+				}
+
+				.geoip-test-form .pear-btn {
+					align-self: flex-start;
+				}
+			}
 		</style>
 	</head>
 	<body class="pear-container">
@@ -122,19 +710,104 @@
 			<div class="layui-col-md12">
 				<form class="layui-form" lay-filter="filter-form-geoip">
 					<div class="layui-card" lay-filter="component-form-element">
-						<div class="layui-card-header">IP地理位置识别设置</div>
-						<div class="layui-card-body">
-							<div class="layui-row layui-col-space10">
-								<div class="layui-col-md6">
-									<label class="layui-form-label" style="width: auto;">GeoIP数据文件路径</label>
-									<div class="layui-input-block" style="margin-left: 155px;">
-										<input type="text" name="file" lay-verify="required|pathRule" autocomplete="off" class="layui-input" />
+						<div class="layui-card-header geoip-card-header">
+							<span>IP地理位置识别设置</span>
+							<div class="btn-save geoip-save-wrap" style="display: none;">
+								<span class="geoip-save-tip">配置已修改，保存后生效</span>
+								<button type="submit" class="pear-btn pear-btn-primary" lay-submit lay-filter="filter-form-geoip-save">保存设置</button>
+							</div>
+						</div>
+						<div class="layui-card-body geoip-card-body">
+							<div class="geoip-section-head">
+								<span class="geoip-section-title">IP地理位置数据库</span>
+								<span class="geoip-section-hint">点击卡片选择解析 IP 归属地使用的数据库</span>
+							</div>
+							<div class="geoip-provider-grid">
+								<div class="geoip-provider-card" data-provider="ip2region">
+									<div class="geoip-provider-head">
+										<div class="geoip-provider-ident">
+											<input type="radio" name="provider" value="ip2region" title="ip2region" lay-filter="geoip-provider" />
+											<span class="geoip-provider-desc">国内省市更准</span>
+										</div>
+										<span class="geoip-status is-pending" id="geoip-ip2region-badge">检测中</span>
+									</div>
+									<div class="geoip-lib-meta" id="geoip-ip2region-meta"></div>
+									<div class="geoip-lib-footer">
+										<div class="geoip-lib-tip">支持 .xdb 离线包，每次上传一个文件，按文件头自动识别 IPv4 / IPv6；上传成功后自动切换到该数据库</div>
+										<div class="geoip-lib-actions">
+											<button type="button" class="pear-btn pear-btn-primary pear-btn-sm" id="geoip-ip2region-download">下载 / 更新</button>
+											<button type="button" class="pear-btn pear-btn-sm" id="geoip-ip2region-upload" title="每次上传一个文件，自动识别 IPv4 / IPv6">上传离线包</button>
+										</div>
 									</div>
 								</div>
-								<div class="layui-col-md6">
-									<button type="submit" class="pear-btn pear-btn-primary btn-save" lay-submit lay-filter="filter-form-geoip-save" style="display: none;">保存</button>
+								<div class="geoip-provider-card" data-provider="maxmind">
+									<div class="geoip-provider-head">
+										<div class="geoip-provider-ident">
+											<input type="radio" name="provider" value="maxmind" title="GeoLite2" lay-filter="geoip-provider" />
+											<span class="geoip-provider-desc">全球覆盖</span>
+										</div>
+										<span class="geoip-status is-pending" id="geoip-maxmind-badge">检测中</span>
+									</div>
+									<div class="geoip-lib-meta" id="geoip-maxmind-meta"></div>
+									<div class="geoip-lib-footer">
+										<div class="geoip-lib-tip">请上传 GeoLite2-City.mmdb（含国家/省市与经纬度），上传成功后自动切换到该数据库；数据可从 MaxMind 官方获取</div>
+										<div class="geoip-lib-actions">
+											<button type="button" class="pear-btn pear-btn-sm" id="geoip-maxmind-upload" title="请上传 GeoLite2-City.mmdb">上传离线包</button>
+										</div>
+									</div>
 								</div>
 							</div>
+							<div class="geoip-inline-warn" id="geoip-pending-reload" style="display: none;">
+								<i class="layui-icon layui-icon-tips"></i>
+								<span>数据库文件已更新，但 nginx 重载失败，当前仍在使用旧库；请重试保存/下载，或稍后由自动更新恢复。</span>
+							</div>
+							<div class="geoip-config-bar">
+								<div class="geoip-config-item">
+									<span class="geoip-config-label">国家名称</span>
+									<div class="geoip-select">
+										<select name="language" lay-filter="geoip-config-change">
+											<option value="zh-CN">中文</option>
+											<option value="en">English</option>
+										</select>
+									</div>
+								</div>
+								<div class="geoip-config-item geoip-search-field">
+									<span class="geoip-config-label">查询模式</span>
+									<div class="geoip-select geoip-select-wide">
+										<select name="search" lay-filter="geoip-config-change">
+											<option value="vector">vector（推荐）</option>
+											<option value="content">content（更快）</option>
+										</select>
+									</div>
+								</div>
+								<div class="geoip-config-item geoip-auto-update-field">
+									<span class="geoip-config-label">自动更新</span>
+									<input type="checkbox" name="autoUpdateState" lay-skin="switch" lay-filter="geoip-auto-update" title="ON|OFF" />
+									<span class="geoip-config-inline">每</span>
+									<div class="geoip-days-input">
+										<input type="number" name="autoUpdateIntervalDays" min="1" max="365" step="1" value="7" class="layui-input" aria-label="自动更新间隔天数" />
+									</div>
+									<span class="geoip-config-inline">天</span>
+								</div>
+							</div>
+							<div class="geoip-auto-update-status" id="geoip-auto-update-status"></div>
+							<div class="geoip-config-note">
+								<i class="layui-icon layui-icon-tips"></i>
+								<span>查询模式与自动更新仅对 ip2region 生效；自动更新将从 GitHub / Gitee 同步离线包，GeoLite2 请自行下载 GeoLite2-City.mmdb 上传更新</span>
+							</div>
+							<div class="geoip-test-panel">
+								<div class="geoip-test-head">
+									<span class="geoip-test-title">查询测试</span>
+									<span class="geoip-test-hint">使用当前已保存的配置，支持 IPv4 / IPv6</span>
+								</div>
+								<div class="geoip-test-form">
+									<input type="text" id="geoip-test-ip" placeholder="输入 IP，例如 114.114.114.114" autocomplete="off" class="layui-input" aria-label="测试 IP" />
+									<button type="button" class="pear-btn pear-btn-primary" id="geoip-test-btn">测试</button>
+								</div>
+								<div class="geoip-test-result" id="geoip-test-result"></div>
+							</div>
+							<input type="file" id="geoip-file-ip2region" accept=".xdb" style="display: none;" />
+							<input type="file" id="geoip-file-maxmind" accept=".mmdb" style="display: none;" />
 						</div>
 					</div>
 				</form>
@@ -474,9 +1147,6 @@
 								} else if (key == "rulesSort") {
 									var $form = $('form[lay-filter="filter-form-sort"]');
 									setFormValue($form, value);
-								} else if (key == "geoip") {
-									var $form = $('form[lay-filter="filter-form-geoip"]');
-									$form.find("[name='file']").val(value.file);
 								} else if (key == "threatIntel") {
 									var $form = $('form[lay-filter="filter-form-threatintel"]');
 									setFormValue($form, value);
@@ -497,7 +1167,7 @@
 						}
 					}, "json");
 					// 阻止回车触发表单提交
-					$('input').on('keydown', function (e) {
+					$('input').not('#geoip-test-ip').on('keydown', function (e) {
 						if (e.keyCode === 13) {
 							e.preventDefault();
 							return false;
@@ -596,19 +1266,6 @@
 					return false;
 				});
 
-				form.on('submit(filter-form-geoip-save)', function(data) {
-					var field = data.field;
-					var elem = data.elem;
-					var $form = $(elem).parents('form');
-
-					getFormfiled($form, field);
-					update({geoip: JSON.stringify(field)}, function() {
-						$form.find('.btn-save').hide();
-					});
-
-					return false;
-				});
-
 				form.on('submit(filter-form-threatintel-save)', function(data) {
 					var field = data.field;
 					var elem = data.elem;
@@ -664,16 +1321,406 @@
 					return false;
 				});
 
+				var geoipPollTimer = null;
+				var geoipDownloadSeen = null;
+				var geoipDownloadBusy = false;
+				var $geoipForm = $('form[lay-filter="filter-form-geoip"]');
+
+				function escapeHtml(value) {
+					return String(value == null ? '' : value)
+						.replace(/&/g, '&amp;')
+						.replace(/</g, '&lt;')
+						.replace(/>/g, '&gt;')
+						.replace(/"/g, '&quot;')
+						.replace(/'/g, '&#39;');
+				}
+
+				function formatBytes(bytes) {
+					bytes = Number(bytes) || 0;
+					if (bytes < 1024) return bytes + ' B';
+					if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+					return (bytes / 1024 / 1024).toFixed(2) + ' MB';
+				}
+
+				function formatTimestamp(ts) {
+					if (!ts) return '';
+					var date = new Date(ts * 1000);
+					var pad = function(n) {
+						return n < 10 ? '0' + n : String(n);
+					};
+					return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+				}
+
+				function geoipProviderName(provider) {
+					return provider === 'maxmind' ? 'GeoLite2' : 'ip2region';
+				}
+
+				function setGeoipBadge(prefix, state, text) {
+					$('#geoip-' + prefix + '-badge')
+						.attr('class', 'geoip-status is-' + state)
+						.text(text);
+				}
+
+				function setGeoipDownloadBusy(busy) {
+					busy = !!busy;
+					if (geoipDownloadBusy === busy) return;
+					geoipDownloadBusy = busy;
+					var $btn = $('#geoip-ip2region-download');
+					$btn.prop('disabled', geoipDownloadBusy);
+					if (geoipDownloadBusy) {
+						$btn.html('<i class="layui-icon layui-icon-loading layui-anim layui-anim-rotate layui-anim-loop"></i> 下载中...');
+					} else {
+						$btn.html('下载 / 更新');
+					}
+				}
+
+				function renderGeoipFile(label, item) {
+					var path = item && item.path ? item.path : '未配置';
+					var tag = label ? '<span class="geoip-file-tag">' + escapeHtml(label) + '</span>' : '';
+					if (!item || !item.exists) {
+						return '<div class="geoip-file-item is-missing">' +
+							'<div class="geoip-file-head">' + tag + '<span class="geoip-file-state">文件不存在</span></div>' +
+							'<div class="geoip-file-path" title="' + escapeHtml(path) + '">' + escapeHtml(path) + '</div>' +
+						'</div>';
+					}
+					var html = '<div class="geoip-file-item">' +
+						'<div class="geoip-file-head">' + tag +
+							'<span class="geoip-file-size">' + escapeHtml(formatBytes(item.size)) + '</span>' +
+							(item.mtime_text ? '<span class="geoip-file-time">' + escapeHtml(item.mtime_text) + '</span>' : '') +
+						'</div>' +
+						'<div class="geoip-file-path" title="' + escapeHtml(path) + '">' + escapeHtml(path) + '</div>';
+					if (item.xdb) {
+						var xdbMeta = [];
+						if (item.xdb.ip_version) xdbMeta.push('类型 ' + item.xdb.ip_version);
+						if (item.xdb.created_at) xdbMeta.push('数据日期 ' + formatTimestamp(item.xdb.created_at));
+						html += '<div class="geoip-file-sub">xdb' + (xdbMeta.length ? ' · ' + escapeHtml(xdbMeta.join(' · ')) : '') + '</div>';
+					}
+					if (item.error) {
+						html += '<div class="geoip-file-error">' + escapeHtml(item.error) + '</div>';
+					}
+					return html + '</div>';
+				}
+
+				function renderGeoipLib(prefix, info, infoV6) {
+					var files = prefix === 'ip2region' ? [['IPv4', info], ['IPv6', infoV6]] : [['', info]];
+					var html = [];
+					var okCount = 0;
+					var existsCount = 0;
+					$.each(files, function(_, file) {
+						var item = file[1];
+						if (item && item.exists) {
+							existsCount += 1;
+							if (!item.error) okCount += 1;
+						}
+						html.push(renderGeoipFile(file[0], item));
+					});
+					$('#geoip-' + prefix + '-meta').html('<div class="geoip-file-list">' + html.join('') + '</div>');
+					if (prefix === 'ip2region') {
+						if (okCount === files.length) setGeoipBadge(prefix, 'ok', '正常');
+						else if (okCount > 0) setGeoipBadge(prefix, 'warn', '部分可用');
+						else setGeoipBadge(prefix, 'error', '缺失/异常');
+					} else {
+						if (okCount === 1) setGeoipBadge(prefix, 'ok', '正常');
+						else setGeoipBadge(prefix, 'error', existsCount ? '异常' : '缺失');
+					}
+				}
+
+				function renderGeoipAutoUpdateStatus(d) {
+					var $status = $('#geoip-auto-update-status');
+					var auto = d.autoUpdate || { state: 'on' };
+					if (d.provider !== 'ip2region' || auto.state === 'off') {
+						$status.empty().removeClass('is-warn').hide();
+						return;
+					}
+					var info = d.autoUpdateStatus;
+					if (!info || !info.lastCheck) {
+						$status.text('自动更新：等待首次检查').removeClass('is-warn').show();
+						return;
+					}
+					var labels = {
+						success: '成功',
+						partial: '部分成功',
+						failed: '失败',
+						busy: '任务占用中',
+						'not due': '无需更新',
+						disabled: '已停用'
+					};
+					var text = '自动更新：上次检查 ' + info.lastCheck + '，' + (labels[info.state] || info.state || '');
+					if (info.message && (info.state === 'success' || info.state === 'partial' || info.state === 'failed')) {
+						text += '（' + info.message + '）';
+					}
+					$status.text(text)
+						.toggleClass('is-warn', info.state === 'partial' || info.state === 'failed')
+						.show();
+				}
+
+				// vector/content 是 ip2region xdb 的缓存策略，MaxMind 使用 mmap 无此项；自动更新也只对 ip2region 生效
+				function syncGeoipProviderUI() {
+					var provider = $geoipForm.find("[name='provider']:checked").val();
+					$geoipForm.find('.geoip-provider-card').each(function() {
+						$(this).toggleClass('is-active', $(this).data('provider') === provider);
+					});
+					$geoipForm.find('.geoip-search-field').toggle(provider === 'ip2region');
+					$geoipForm.find('.geoip-auto-update-field').toggle(provider === 'ip2region');
+				}
+
+				function scheduleGeoipPoll() {
+					if (geoipPollTimer) clearTimeout(geoipPollTimer);
+					geoipPollTimer = setTimeout(function() {
+						geoipPollTimer = null;
+						pollGeoipDownload();
+					}, 3000);
+				}
+
+				// syncForm=true 时回写表单；轮询下载状态只刷新库状态，避免覆盖用户正在编辑的选择
+				function renderGeoipStatus(d, syncForm) {
+					if (syncForm) {
+						$geoipForm.find("[name='provider'][value='" + d.provider + "']").prop('checked', true);
+						$geoipForm.find("[name='search']").val(d.search || 'vector');
+						$geoipForm.find("[name='language']").val(d.language || 'zh-CN');
+						var auto = d.autoUpdate || { state: 'on', intervalDays: 7 };
+						$geoipForm.find("[name='autoUpdateState']").prop('checked', auto.state !== 'off');
+						$geoipForm.find("[name='autoUpdateIntervalDays']").val(auto.intervalDays || 7);
+						form.render(null, 'filter-form-geoip');
+					}
+					syncGeoipProviderUI();
+					renderGeoipAutoUpdateStatus(d);
+					renderGeoipLib('ip2region', d.ip2region, d.ip2regionV6);
+					renderGeoipLib('maxmind', d.maxmind);
+					if (d.xdbAvailable === false) {
+						$('#geoip-ip2region-meta').append('<div class="geoip-inline-error">扩展状态：' + escapeHtml(d.xdbError || 'xdb_searcher 扩展不可用') + '</div>');
+					}
+					$('#geoip-pending-reload').toggle(!!d.pendingReload);
+					setGeoipDownloadBusy(!!(d.download && d.download.running));
+				}
+
+				function handleGeoipDownloadResult(d) {
+					var result = d.download && d.download.result;
+					if (result && result.message && result.message !== geoipDownloadSeen) {
+						geoipDownloadSeen = result.message;
+						if (result.ok) {
+							popup.success(result.message);
+						} else if (result.result === 'partial') {
+							popup.failure('部分成功：' + result.message);
+						} else {
+							popup.failure(result.message);
+						}
+					}
+				}
+
+				function pollGeoipDownload() {
+					$.get('/system/geoip/status', {}, function(res) {
+						if (!res || res.code != 200) {
+							if (geoipDownloadBusy) scheduleGeoipPoll();
+							return;
+						}
+						var d = res.data;
+						renderGeoipStatus(d, false);
+						if (d.download && d.download.running) {
+							scheduleGeoipPoll();
+						} else {
+							handleGeoipDownloadResult(d);
+						}
+					}, 'json').fail(function() {
+						if (geoipDownloadBusy) scheduleGeoipPoll();
+					});
+				}
+
+				function loadGeoipStatus() {
+					$.get('/system/geoip/status', {}, function(res) {
+						if (!res || res.code != 200) {
+							popup.failure('GeoIP 状态读取失败');
+							return;
+						}
+						var d = res.data;
+						renderGeoipStatus(d, true);
+						geoipDownloadSeen = d.download && d.download.result && d.download.result.message || null;
+						if (d.download && d.download.running) {
+							scheduleGeoipPoll();
+						}
+					}, 'json');
+				}
+
+				function geoipPost(url, param, onSuccess, onError) {
+					$.post(url, param, function(res) {
+						if (res && res.code == 200) {
+							if (onSuccess) onSuccess(res);
+						} else {
+							popup.failure(res && res.msg ? res.msg : '操作失败');
+							if (onError) onError(res);
+						}
+					}, 'json').fail(function() {
+						popup.failure('请求失败，请稍后重试');
+						if (onError) onError();
+					});
+				}
+
+				function bindGeoipUpload(buttonId, inputId, provider) {
+					$('#' + buttonId).on('click', function() {
+						$('#' + inputId).trigger('click');
+					});
+					$('#' + inputId).on('change', function() {
+						var file = this.files[0];
+						this.value = '';
+						if (!file) return;
+						var formData = new FormData();
+						formData.append('file', file);
+						$.ajax({
+							url: '/system/geoip/upload?provider=' + provider + '&switch=on',
+							type: 'POST',
+							data: formData,
+							processData: false,
+							contentType: false,
+							dataType: 'json',
+							success: function(res) {
+								if (res && res.code == 200) {
+									popup.success(res.msg || '上传成功');
+									loadGeoipStatus();
+								} else {
+									popup.failure(res && res.msg ? res.msg : '上传失败');
+								}
+							},
+							error: function() {
+								popup.failure('上传失败，请检查文件大小后重试');
+							}
+						});
+					});
+				}
+
+				form.on('radio(geoip-provider)', function() {
+					syncGeoipProviderUI();
+					$geoipForm.find('.btn-save').show();
+				});
+
+				$geoipForm.on('click', '.geoip-provider-card', function(e) {
+					if ($(e.target).closest('button, input, a').length) return;
+					var $card = $(this);
+					if ($card.hasClass('is-active')) return;
+					$card.find('.layui-form-radio').trigger('click');
+				});
+
+				form.on('select(geoip-config-change)', function() {
+					$geoipForm.find('.btn-save').show();
+				});
+
+				form.on('submit(filter-form-geoip-save)', function(data) {
+					var isIp2region = data.field.provider === 'ip2region';
+					var days = String(data.field.autoUpdateIntervalDays == null ? '' : data.field.autoUpdateIntervalDays).trim();
+					if (isIp2region && (!/^\d+$/.test(days) || Number(days) < 1 || Number(days) > 365)) {
+						popup.failure('自动更新间隔天数需为 1-365 的整数');
+						return false;
+					}
+					if (!/^\d+$/.test(days) || Number(days) < 1 || Number(days) > 365) {
+						days = '7';
+					}
+					var param = {
+						provider: data.field.provider,
+						language: data.field.language,
+						autoUpdateState: data.field.autoUpdateState === 'on' ? 'on' : 'off',
+						autoUpdateIntervalDays: days
+					};
+					if (isIp2region) {
+						param.search = data.field.search;
+					}
+					geoipPost('/system/geoip/config', param, function() {
+						$geoipForm.find('.btn-save').hide();
+						popup.success('已保存');
+						loadGeoipStatus();
+					});
+					return false;
+				});
+
+				$('#geoip-ip2region-download').on('click', function() {
+					if (geoipDownloadBusy) return;
+					setGeoipDownloadBusy(true);
+					geoipDownloadSeen = null;
+					geoipPost('/system/geoip/download', {}, function(res) {
+						popup.success(res.msg || '已启动下载');
+						scheduleGeoipPoll();
+					}, function() {
+						setGeoipDownloadBusy(false);
+					});
+				});
+
+				bindGeoipUpload('geoip-ip2region-upload', 'geoip-file-ip2region', 'ip2region');
+				bindGeoipUpload('geoip-maxmind-upload', 'geoip-file-maxmind', 'maxmind');
+
+				function renderGeoipTestResult(data, fallbackIp) {
+					var d = data || {};
+					var name = function(entity) {
+						return (entity && (entity['zh-CN'] || entity.en)) || '未知';
+					};
+					var withCode = function(entity, code) {
+						var label = name(entity);
+						return code ? label + '（' + code + '）' : label;
+					};
+					var coordinate = d.longitude != null && d.latitude != null
+						? d.longitude + ', ' + d.latitude : '未知';
+					var allowed = d.isAllowed !== false;
+					var fields = [
+						['国家/地区', withCode(d.country, d.countryCode)],
+						['省份', withCode(d.province, d.provinceCode)],
+						['城市', name(d.city)],
+						['坐标', coordinate]
+					];
+					var html = '<div class="geoip-result-head">' +
+						'<div class="geoip-result-target">' +
+							'<span class="geoip-result-ip">' + escapeHtml(d.ip || fallbackIp) + '</span>' +
+							(d.provider ? '<span class="geoip-result-provider">' + escapeHtml(geoipProviderName(d.provider)) + '</span>' : '') +
+						'</div>' +
+						'<span class="geoip-result-state ' + (allowed ? 'is-pass' : 'is-block') + '">地域封禁：' + (allowed ? '放行' : '拦截') + '</span>' +
+					'</div>' +
+					'<div class="geoip-result-grid">';
+					$.each(fields, function(_, field) {
+						html += '<div class="geoip-result-item">' +
+							'<span class="geoip-result-item-label">' + escapeHtml(field[0]) + '</span>' +
+							'<span class="geoip-result-item-value">' + escapeHtml(field[1]) + '</span>' +
+						'</div>';
+					});
+					html += '</div>';
+					$('#geoip-test-result').html(html);
+				}
+
+				function runGeoipTest() {
+					var $btn = $('#geoip-test-btn');
+					if ($btn.prop('disabled')) return;
+					var ip = $('#geoip-test-ip').val().trim();
+					if (!ip) {
+						popup.failure('请输入 IP');
+						return;
+					}
+					var $result = $('#geoip-test-result');
+					$btn.prop('disabled', true).html('<i class="layui-icon layui-icon-loading layui-anim layui-anim-rotate layui-anim-loop"></i> 测试中');
+					$result.html('<div class="geoip-result-placeholder">正在查询...</div>');
+					geoipPost('/system/geoip/test', {ip: ip}, function(res) {
+						$btn.prop('disabled', false).text('测试');
+						renderGeoipTestResult(res.data, ip);
+					}, function() {
+						$btn.prop('disabled', false).text('测试');
+						$result.empty();
+					});
+				}
+
+				$('#geoip-test-btn').on('click', runGeoipTest);
+				$('#geoip-test-ip').on('keydown', function(e) {
+					if (e.keyCode === 13) {
+						e.preventDefault();
+						runGeoipTest();
+					}
+				});
+
 				form.on('switch', function(data) {
 					var $form = $(this).closest('form');
 					$form.find('.btn-save').show();
 				});
 
 				$(function() {
-					$(':input').on('input change keyup', function() {
-						var $form = $(this).closest('form');
-						$form.find('.btn-save').show();
-					});
+					$(':input').not('#geoip-test-ip').not('#geoip-file-ip2region').not('#geoip-file-maxmind')
+						.on('input change keyup', function() {
+							var $form = $(this).closest('form');
+							$form.find('.btn-save').show();
+						});
+					loadGeoipStatus();
 				});
 			});
 		</script>

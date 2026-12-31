@@ -5,9 +5,10 @@
 -- 上游格式差异较大（有的用 # 注释，有的用 ; 注释），
 -- 这里统一按“行内第一个 # 或 ; 之后为注释”处理。
 
+local ip_utils = require "ip_utils"
+
 local _M = {}
 
-local ipairs = ipairs
 local tonumber = tonumber
 local format = string.format
 local lower = string.lower
@@ -15,42 +16,6 @@ local find = string.find
 local sub = string.sub
 
 local MAX_HEADER_LINES = 20
-
--- 不参与封禁的地址段：私网、回环、链路本地、CGNAT、文档/保留/组播等。
-local RESERVED_CIDRS = {
-    "0.0.0.0/8",
-    "10.0.0.0/8",
-    "100.64.0.0/10",
-    "127.0.0.0/8",
-    "169.254.0.0/16",
-    "172.16.0.0/12",
-    "192.0.0.0/24",
-    "192.0.2.0/24",
-    "192.31.196.0/24",
-    "192.52.193.0/24",
-    "192.88.99.0/24",
-    "192.168.0.0/16",
-    "192.175.48.0/24",
-    "198.18.0.0/15",
-    "198.51.100.0/24",
-    "203.0.113.0/24",
-    "224.0.0.0/4",
-    "240.0.0.0/4",
-}
-
-local function parse_ipv4(value)
-    local a, b, c, d = value:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
-    if not a then
-        return nil
-    end
-
-    a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
-    if a > 255 or b > 255 or c > 255 or d > 255 then
-        return nil
-    end
-
-    return a * 16777216 + b * 65536 + c * 256 + d
-end
 
 local function format_ipv4(n)
     return format("%d.%d.%d.%d",
@@ -60,65 +25,17 @@ local function format_ipv4(n)
         n % 256)
 end
 
-local function cidr_range(cidr)
-    local ip, prefix = cidr:match("^([^/]+)/(%d+)$")
-    if not ip then
-        ip, prefix = cidr, "32"
-    end
-
-    prefix = tonumber(prefix)
-    local n = parse_ipv4(ip)
-    if not n or not prefix or prefix < 0 or prefix > 32 then
-        return nil
-    end
-
-    local size = 2 ^ (32 - prefix)
-    local network = math.floor(n / size) * size
-    return network, network + size - 1, prefix
-end
-
-local RESERVED_RANGES = {}
-for _, cidr in ipairs(RESERVED_CIDRS) do
-    local first, last = cidr_range(cidr)
-    RESERVED_RANGES[#RESERVED_RANGES + 1] = {first, last}
-end
-
-local function is_reserved_range(first, last)
-    for _, range in ipairs(RESERVED_RANGES) do
-        if first <= range[2] and last >= range[1] then
-            return true
-        end
-    end
-    return false
-end
-
--- 用于校验 DNS 解析结果，禁止情报源解析到内网/保留地址。
-function _M.is_reserved_ip(ip)
-    local n = parse_ipv4(ip)
-    if not n then
-        return true
-    end
-
-    for _, range in ipairs(RESERVED_RANGES) do
-        if n >= range[1] and n <= range[2] then
-            return true
-        end
-    end
-
-    return false
-end
-
 -- 返回规范化 CIDR；非法、私网/保留段、前缀过短时返回 nil。
 function _M.normalize_cidr(value, min_prefix)
     min_prefix = min_prefix or 8
-    local first, last, prefix = cidr_range(value)
+    local first, last, prefix = ip_utils.parse_ipv4_cidr(value)
     if not first then
         return nil
     end
     if prefix < min_prefix then
         return nil
     end
-    if is_reserved_range(first, last) then
+    if ip_utils.is_reserved_ipv4_range(first, last) then
         return nil
     end
 
@@ -181,13 +98,17 @@ function _M.parse_url(url)
     end
 
     local scheme, rest = url:match("^(https?)://(.+)$")
-    if not scheme or find(rest, "@", 1, true) then
+    if not scheme then
         return nil
     end
 
     local hostport, path = rest:match("^([^/]+)(/.*)$")
     if not hostport then
         hostport, path = rest, "/"
+    end
+    -- 禁止 URL 凭据（user@host），路径中的 @（如 jsDelivr 的 repo@version）允许
+    if hostport == "" or find(hostport, "@", 1, true) then
+        return nil
     end
 
     local host, port = hostport:match("^([^:]+):(%d+)$")
@@ -216,13 +137,11 @@ function _M.source_allowed(url)
     if host == "localhost" or sub(host, -10) == ".localhost" then
         return false
     end
-    if parse_ipv4(host) or not find(host, ".", 1, true) then
+    if ip_utils.parse_ipv4(host) or not find(host, ".", 1, true) then
         return false
     end
 
     return true
 end
-
-_M.parse_ipv4 = parse_ipv4
 
 return _M
